@@ -23,7 +23,8 @@ BLUE fluid storage -> Advanced ME Stocking Input Hatch -> Exotic
 
 Default sides, relative to each transposer: Purple/Green interface **west (4)**, Blue interface/item trash **east (5)**, fluid trash **up (1)**.
 Connect the three interfaces and two transposers to OC through adapters/cables. Fill their full UUIDs in `config.lua`; adjust sides if your placement differs.
-Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection and `insertIdsInConverters=true`, or provide verified `name@damage` dust mappings in the config. No database or Computronics controller is needed.
+Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection for transposer reads. No database or Computronics controller is needed.
+Dust mapping accepts exact English labels, including `Raw Silicon Dust`, `Meteoric Iron Dust` and isotope names. It also checks `oreNames` when available and verified `name@damage` overrides. Other languages can add exact entries to `dustLabels` or `dustItems` in the config. Unknown or conflicting mappings never reach cleanup; no server `insertIdsInConverters` change is required for English labels.
 
 Copy both files to `/home/qgp`. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
 Start with empty Blue storage and clean interface buffers, sufficient power and loaded chunks, then run:
@@ -34,6 +35,7 @@ lua main.lua
 ```
 
 Only start feeding if every component reports `OK`. A `MISSING` line lists the exact callbacks absent from that address. The ME callbacks and Crafting Card support were checked against the installed OC 1.13.3-GTNH and merged Applied-Energistics-2-NH 1.0.21 binaries, not the old standalone AE2FC 1.0.21 addon.
+To inspect the actual Green descriptors and mappings without changing filters or trashing anything, run `lua main.lua --materials`. This needs only Green's two network-read callbacks.
 
 It records seven stable clues, trashes those exact clues, delivers the seven doses, then waits for the stocking hatch to consume them. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.**
 Missing stock, crafting, lag, blocked trash or full Blue storage: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
@@ -41,3 +43,5 @@ A lost transfer result pauses instead of guessing. If `qgp.pending` exists after
 
 One isolated Green/Blue pair per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
 Tested in simulation, **not yet validated in-game**.
+
+Mapping references: [God Forge Control](https://github.com/Navatusein/GTNH-OC-God-Forge-Control/blob/d762a0393cfb91e2bd4bfb0a89009017fbc3c424/src/heliofusion-exoticizer-controller.lua) for the English material aliases, and [CatForge QGP](https://github.com/sylvie-cat/GTNH-OC-CatForge/blob/8442a9eda4b7c1ac965adf68dc0ba6e3d85f54c0/qgp/qgp_trans.lua) for label-based source mapping. Only fixed catalog labels are accepted here, not arbitrary name normalization or another script's transfer/retry logic.

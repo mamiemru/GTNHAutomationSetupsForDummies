@@ -15,9 +15,10 @@ local config = {
   retrySeconds = 5,
   qgpFluid = "quarkgluonplasma",
   pendingFile = "/home/qgp/qgp.pending",
-  -- Only needed if OC does not expose oreNames. Use verified name@damage keys.
+  -- Optional verified name@damage mappings and exact localized dust labels.
   dustItems = {},
   dustOres = {},
+  dustLabels = {},
   fluids = {
     argon = "plasma.argon", chlorine = "plasma.chlorine",
     deuterium = "plasma.deuterium", fluorine = "plasma.fluorine",
@@ -29,6 +30,12 @@ local config = {
 
 -- GT5 5.09.55.57 QGP pool: 70 normal dusts and ten fluids, not all plasmas.
 -- https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java
+-- English display-name aliases also used by Navatusein's God Forge Control:
+-- https://github.com/Navatusein/GTNH-OC-God-Forge-Control/blob/d762a0393cfb91e2bd4bfb0a89009017fbc3c424/src/heliofusion-exoticizer-controller.lua
+local labels = {
+  MeteoricIron = "Meteoric Iron", Silicon = "Raw Silicon",
+  Thorium232 = "Thorium 232", Uranium235 = "Uranium 235", Uranium = "Uranium 238"
+}
 for _, name in ipairs({
   "Aluminium", "Americium", "Antimony", "Ardite", "Arsenic", "Barium",
   "Beryllium", "Caesium", "Calcium", "Cadmium", "Carbon", "Cerium", "Cobalt",
@@ -42,7 +49,9 @@ for _, name in ipairs({
   "Zirconium", "Thorium232", "Germanium", "Thallium", "Ruthenium", "Rhenium",
   "Rhodium", "Hafnium", "Curium", "Iodine"
 }) do
-  config.dustOres["dust" .. name] = "plasma." .. name:lower()
+  local plasma = "plasma." .. name:lower()
+  config.dustOres["dust" .. name] = plasma
+  config.dustLabels[(labels[name] or name) .. " Dust"] = plasma
 end
 
 return config

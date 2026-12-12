@@ -3,8 +3,9 @@ package.path = "./?.lua;" .. package.path
 local component, event = require("component"), require("event")
 local filesystem, cfg = require("filesystem"), require("config")
 local args = {...}
-local checkOnly = args[1] == "--check"
-if args[1] and not checkOnly then print("Usage: lua main.lua [--check]"); return end
+local materialsOnly = args[1] == "--materials"
+local checkOnly = args[1] == "--check" or materialsOnly
+if args[1] and not checkOnly then print("Usage: lua main.lua [--check|--materials]"); return end
 local STOP = {}
 local controlsEnabled = false
 
@@ -87,6 +88,11 @@ local function dustPlasma(item)
       plasma = found
     end
   end
+  local label = cfg.dustLabels[item.label]
+  if label then
+    if plasma and plasma ~= label then return nil end
+    plasma = label
+  end
   return plasma
 end
 
@@ -162,7 +168,11 @@ local function clues()
     return true
   end
   for _, item in ipairs(network(green, "getItemsInNetwork")) do
-    if (item.size or 0) > 0 and not add("item", item, item.size, dustPlasma(item)) then return nil end
+    if (item.size or 0) > 0 and not add("item", item, item.size, dustPlasma(item)) then
+      print("[mapping] unmapped/conflicting dust " .. tostring(item.name) .. "@" .. tostring(item.damage)
+        .. " label=" .. string.format("%q", item.label or "") .. "; inspect with --materials")
+      return nil
+    end
   end
   local dustCount = #doses
   for _, fluid in ipairs(network(green, "getFluidsInNetwork")) do
@@ -253,6 +263,30 @@ local function dose(d)
 end
 
 local function run()
+  if materialsOnly then
+    local supported
+    green, supported = proxy(cfg.greenInterface, "Green", {"getItemsInNetwork", "getFluidsInNetwork"})
+    if not supported then return end
+    local entries, reason = green.getItemsInNetwork()
+    assert(type(entries) == "table", reason or "item network read unavailable")
+    for _, item in ipairs(entries) do
+      if (item.size or 0) > 0 then
+        print("[material] " .. tostring(item.name) .. "@" .. tostring(item.damage)
+          .. " label=" .. string.format("%q", item.label or "") .. " count=" .. tostring(item.size)
+          .. " oreNames=" .. (item.oreNames and "present" or "absent")
+          .. " -> " .. (dustPlasma(item) or "UNMAPPED / CONFLICT"))
+      end
+    end
+    entries, reason = green.getFluidsInNetwork()
+    assert(type(entries) == "table", reason or "fluid network read unavailable")
+    for _, fluid in ipairs(entries) do
+      if (fluid.amount or 0) > 0 then
+        print("[material] " .. tostring(fluid.name) .. " amount=" .. tostring(fluid.amount)
+          .. " -> " .. (fluid.name == cfg.qgpFluid and "QGP product (ignored)" or cfg.fluids[fluid.name] or "UNMAPPED"))
+      end
+    end
+    return
+  end
   local devices = {
     {"Green", cfg.greenInterface, {"getItemsInNetwork", "getFluidsInNetwork", "setInterfaceConfiguration", "setFluidInterfaceConfiguration"}},
     {"Purple", cfg.purpleInterface, {"setFluidInterfaceConfiguration"}},
