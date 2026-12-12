@@ -25,11 +25,15 @@ Default sides, relative to each transposer: Purple/Green interface **west (4)**,
 Connect the three interfaces and two transposers to OC through adapters/cables. Fill their full UUIDs in `config.lua`; adjust sides if your placement differs.
 Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection and `insertIdsInConverters=true`, or provide verified `name@damage` dust mappings in the config. No database or Computronics controller is needed.
 
-Copy both files to `/home/qgp`, start with empty Blue storage and clean interface buffers, sufficient power and loaded chunks, then run:
+Copy both files to `/home/qgp`. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
+Start with empty Blue storage and clean interface buffers, sufficient power and loaded chunks, then run:
 ```sh
 cd /home/qgp
+lua main.lua --check
 lua main.lua
 ```
+
+Only start feeding if every component reports `OK`. A `MISSING` line lists the exact callbacks absent from that address. The ME callbacks and Crafting Card support were checked against the installed OC 1.13.3-GTNH and merged Applied-Energistics-2-NH 1.0.21 binaries, not the old standalone AE2FC 1.0.21 addon.
 
 It records seven stable clues, trashes those exact clues, delivers the seven doses, then waits for the stocking hatch to consume them. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.**
 Missing stock, crafting, lag, blocked trash or full Blue storage: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
