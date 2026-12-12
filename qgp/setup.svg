@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1000" viewBox="0 0 1400 1000" role="img" aria-labelledby="title desc">
+  <title id="title">QGP : vue d'ensemble des flux et des ordinateurs</title>
+  <desc id="desc">Un Plasma Module commun alimente une reserve Purple puis les stations Blue de N Exotic Modules. Trois reseaux ME isoles : matieres normales, reserve de plasma et archives des indices. N plus deux ordinateurs independants communiquent par modems.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, sans-serif; fill: #f0f2f5; font-size: 20px; }
+      .title { font-size: 32px; font-weight: bold; } .head { font-size: 23px; font-weight: bold; }
+      .muted { fill: #c1c8d1; } .small { font-size: 18px; }
+      .panel { fill: #252b34; stroke: #8d98a7; stroke-width: 2; }
+      .purple { fill: #2e273b; stroke: #bd91f2; stroke-width: 3; }
+      .blue { fill: #202f40; stroke: #6bbaff; stroke-width: 3; }
+      .green { fill: #23352e; stroke: #75d8a1; stroke-width: 3; }
+      .flow { fill: none; stroke: #d3dae4; stroke-width: 3; marker-end: url(#arrow); }
+      .signal { fill: none; stroke: #aab3c1; stroke-width: 2; stroke-dasharray: 8 6; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#d3dae4"/></marker>
+  </defs>
+  <rect width="1400" height="1000" rx="16" fill="#171b22"/>
+  <text x="40" y="53" class="title">QGP / un Plasma commun, N Exotics</text>
+  <text x="40" y="88" class="muted">Schema fonctionnel original : les fleches pleines transportent la matiere.</text>
+
+  <rect x="40" y="130" width="270" height="165" rx="10" class="panel"/>
+  <text x="60" y="165" class="head">ME 1 / Normal</text>
+  <text x="60" y="200">Mainnet de la base</text>
+  <text x="60" y="233">Poussieres + fluides</text>
+  <text x="60" y="268" class="small muted">Interfaces d'entree dediees</text>
+
+  <path d="M310 210H370" class="flow"/>
+  <rect x="380" y="130" width="290" height="165" rx="10" class="panel"/>
+  <text x="400" y="165" class="head">1 Plasma Module</text>
+  <text x="400" y="200">Production commune</text>
+  <text x="400" y="233">Sortie -&gt; TP -&gt; ME</text>
+  <text x="400" y="268" class="small muted">Interface passive vers Purple</text>
+
+  <path d="M670 210H730" class="flow"/>
+  <rect x="740" y="130" width="290" height="165" rx="10" class="purple"/>
+  <text x="760" y="165" class="head">ME 2 / Purple</text>
+  <text x="760" y="200">Reserve des plasmas</text>
+  <text x="760" y="233">Stockage dedie</text>
+  <text x="760" y="268" class="small muted">Pas de liaison ME au mainnet</text>
+
+  <path d="M1030 210H1090V357H1020" class="flow"/>
+  <text x="1115" y="240" class="small muted">Plasmas</text>
+  <text x="1115" y="267" class="small muted">reserves</text>
+  <rect x="650" y="325" width="370" height="150" rx="10" class="blue"/>
+  <text x="670" y="360" class="head">Blue / zone de dosage</text>
+  <text x="670" y="395">2 interfaces + 2 TP par Exotic</text>
+  <text x="670" y="427">Vers 2 Quadruple Input Hatches</text>
+  <text x="670" y="456" class="small muted">Sur Purple, PAS un 4e reseau ME</text>
+
+  <path d="M835 475V515" class="flow"/>
+  <rect x="650" y="525" width="370" height="115" rx="10" class="panel"/>
+  <text x="670" y="560" class="head">N Exotic Modules</text>
+  <text x="670" y="594">7 doses exactes par module</text>
+  <text x="670" y="623" class="small muted">IO exclusifs, worker independant</text>
+
+  <path d="M1020 580H1090" class="flow"/>
+  <rect x="1100" y="510" width="260" height="160" rx="10" class="panel"/>
+  <text x="1120" y="545" class="head">QGP verrouille</text>
+  <text x="1120" y="579">Hatch dediee</text>
+  <text x="1120" y="612">Evacuation separee</text>
+  <text x="1120" y="645" class="small muted">Aucune arrivee de fluide</text>
+
+  <path d="M650 580H570" class="flow"/>
+  <text x="583" y="562" class="small muted">Indices</text>
+  <rect x="320" y="525" width="240" height="115" rx="10" class="panel"/>
+  <text x="340" y="560" class="head">Lire + enregistrer</text>
+  <text x="340" y="594">7 identites au total</text>
+  <text x="340" y="623" class="small muted">AVANT tout archivage</text>
+  <path d="M320 580H280" class="flow"/>
+  <rect x="40" y="510" width="230" height="160" rx="10" class="green"/>
+  <text x="60" y="545" class="head">ME 3 / Green</text>
+  <text x="60" y="579">Archives des indices</text>
+  <text x="60" y="612">Fluides + poussieres</text>
+  <text x="60" y="645" class="small muted">Aucun retour aux entrees</text>
+
+  <rect x="40" y="325" width="560" height="150" rx="10" class="panel"/>
+  <text x="60" y="360" class="head">Trois reseaux ME physiquement isoles</text>
+  <text x="60" y="395">Normal = matieres / Purple = plasma / Green = indices</text>
+  <text x="60" y="427">Les TP font les transferts entre machines et interfaces.</text>
+  <text x="60" y="456" class="small muted">Ni SpaceTime, ni Trash : les indices sont archives.</text>
+
+  <rect x="40" y="710" width="1320" height="240" rx="10" class="panel"/>
+  <text x="60" y="748" class="head">Commande / N + 2 PC independants, relies par modems</text>
+  <path d="M270 825H1140" class="signal"/>
+  <rect x="80" y="785" width="280" height="80" rx="8" class="panel"/>
+  <text x="100" y="817">1 PC coordinateur</text><text x="100" y="847" class="small muted">Reservations + demandes</text>
+  <rect x="460" y="785" width="280" height="80" rx="8" class="panel"/>
+  <text x="480" y="817">1 PC worker Plasma</text><text x="480" y="847" class="small muted">Controleur + IO locaux</text>
+  <rect x="840" y="785" width="470" height="80" rx="8" class="panel"/>
+  <text x="860" y="817">N PC workers Exotic / un par module</text><text x="860" y="847" class="small muted">Controleur + IO propres a chaque worker</text>
+  <text x="60" y="905">Pointilles = messages modem uniquement. Les reseaux locaux de composants restent separes.</text>
+  <text x="60" y="934" class="small muted">Orientation commune : module face SUD ; hatch au NORD (2) du TP ; interface / coffre au SUD (3).</text>
+</svg>

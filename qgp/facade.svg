@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1130" viewBox="0 0 1400 1130" role="img" aria-labelledby="title desc">
+  <title id="title">Facades SUD : positions Plasma et Exotic, cinq rangees exactes</title>
+  <desc id="desc">Grilles de sept colonnes et cinq rangees. Seules les positions de casing B peuvent recevoir les IO indiques. Chaque IO a son transposer directement au sud, le controleur son adapter. La hatch QGP Q est au bord inferieur : extraction dessous et transposer de surveillance au sud, distincts.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, sans-serif; fill: #f0f2f5; font-size: 20px; }
+      .title { font-size: 32px; font-weight: bold; } .head { font-size: 24px; font-weight: bold; }
+      .small { font-size: 18px; } .muted { fill: #c1c8d1; }
+      .panel { fill: #252b34; stroke: #8d98a7; stroke-width: 2; }
+      .grid { font-family: Consolas, monospace; font-size: 40px; letter-spacing: 20px; white-space: pre; }
+      .io { fill: #87c6ff; } .out { fill: #86dfac; } .q { fill: #c5a0f4; }
+      .flow { fill: none; stroke: #d3dae4; stroke-width: 3; marker-end: url(#arrow); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#d3dae4"/></marker>
+  </defs>
+  <rect width="1400" height="1130" rx="16" fill="#171b22"/>
+  <text x="40" y="52" class="title">Facades / regarder les modules depuis le SUD</text>
+  <text x="40" y="88" class="muted">7 colonnes x 5 rangees. IO poses uniquement sur des positions B ; silhouette et ~ conserves.</text>
+
+  <rect x="40" y="120" width="620" height="450" rx="10" class="panel"/>
+  <text x="65" y="160" class="head">Plasma / un module commun</text>
+  <text x="195" y="223" class="grid">..<tspan class="io">IF</tspan><tspan class="out">O</tspan>..</text>
+  <text x="195" y="283" class="grid">.BBBBB.</text>
+  <text x="195" y="343" class="grid">.BB~BB.</text>
+  <text x="195" y="403" class="grid">.BBBBB.</text>
+  <text x="195" y="463" class="grid">..BBB..</text>
+  <text x="65" y="513"><tspan class="io">I</tspan> = input bus items / <tspan class="io">F</tspan> = input hatch fluide</text>
+  <text x="65" y="546"><tspan class="out">O</tspan> = output hatch plasma vers Purple</text>
+
+  <rect x="700" y="120" width="660" height="450" rx="10" class="panel"/>
+  <text x="725" y="160" class="head">Exotic / repeter pour chaque module</text>
+  <text x="865" y="223" class="grid">..<tspan class="out">123</tspan>..</text>
+  <text x="865" y="283" class="grid">.<tspan class="out">456I</tspan>B.</text>
+  <text x="865" y="343" class="grid">.BB~BB.</text>
+  <text x="865" y="403" class="grid">.B<tspan class="io">DE</tspan>BB.</text>
+  <text x="865" y="463" class="grid">..B<tspan class="q">Q</tspan>B..</text>
+  <text x="725" y="513"><tspan class="out">1..6</tspan> = output hatches des six indices fluides</text>
+  <text x="725" y="546"><tspan class="out">I</tspan> = output bus indice item / MV ou superieur</text>
+
+  <rect x="40" y="595" width="1320" height="100" rx="10" class="panel"/>
+  <text x="60" y="630">B = casing conserve / . = hors structure / ~ = controleur</text>
+  <text x="60" y="667"><tspan class="io">D, E</tspan> = 2 Quadruple Input Hatches IV / <tspan class="q">Q</tspan> = output hatch dediee, verrouillee QGP</text>
+
+  <rect x="40" y="720" width="640" height="360" rx="10" class="panel"/>
+  <text x="60" y="758" class="head">Profondeur / vue de cote de chaque IO</text>
+  <text x="60" y="793" class="muted">NORD (machine) -&gt; SUD (exterieur)</text>
+  <rect x="65" y="820" width="140" height="66" rx="6" class="panel"/>
+  <text x="83" y="849">Hatch / bus</text><text x="83" y="875" class="small muted">NORD (2)</text>
+  <path d="M205 853H240" class="flow"/>
+  <rect x="250" y="820" width="95" height="66" rx="6" class="panel"/>
+  <text x="281" y="860">TP</text>
+  <path d="M345 853H380" class="flow"/>
+  <rect x="390" y="820" width="255" height="66" rx="6" class="panel"/>
+  <text x="410" y="849">Interface ME / coffre</text><text x="410" y="875" class="small muted">SUD (3)</text>
+  <text x="60" y="925">Sorties : 2 -&gt; 3 / Entrees : 3 -&gt; 2 (sens inverse).</text>
+  <text x="60" y="961">TP directement au SUD de CHAQUE IO.</text>
+  <text x="60" y="997">~ -&gt; adapter directement au SUD, pas un TP.</text>
+  <text x="60" y="1043" class="small muted">Coffre pour l'indice item ; interface passive pour les fluides.</text>
+
+  <rect x="710" y="720" width="650" height="360" rx="10" fill="#2e273b" stroke="#bd91f2" stroke-width="3"/>
+  <text x="730" y="758" class="head">Q / deux faces, deux roles distincts</text>
+  <rect x="755" y="805" width="150" height="65" rx="6" class="panel"/>
+  <text x="775" y="843" class="q">Q verrouillee</text>
+  <path d="M905 838H955" class="flow"/>
+  <rect x="965" y="805" width="360" height="65" rx="6" class="panel"/>
+  <text x="985" y="833">TP directement au SUD</text><text x="985" y="859" class="small muted">Surveillance du contenu / side 2</text>
+  <path d="M830 870V925" class="flow"/>
+  <text x="860" y="909" class="small muted">DESSOUS / bord inferieur</text>
+  <rect x="755" y="935" width="570" height="65" rx="6" class="panel"/>
+  <text x="775" y="963">Extraction externe QGP independante</text>
+  <text x="775" y="989" class="small muted">Evacuation seulement : aucune injection dans Q</text>
+  <text x="730" y="1043" class="small muted">Ne pas confondre l'extraction dessous et le TP au SUD.</text>
+</svg>
