@@ -1,76 +1,76 @@
-# Audit preliminaire QGP
+# Preliminary QGP Audit
 
-Date : 9 decembre 2026.
+Date: 9 December 2026.
 
-## Mise a jour du guide simple
+## Simple Guide Update
 
-Les exemples de configuration utilisent maintenant une facade sud : entrees
-du sud (3) vers le nord (2), sorties du nord (2) vers le sud (3). Les six UUID
-des transposers de capture sont explicites pour le formulaire de copie.
-La logique de production n'a pas change et les 32 tests simules ont ete relances
-avec succes apres cette modification. Ce nouveau placement reste a qualifier
-en jeu ; il ne constitue pas une nouvelle validation physique independante.
+The configuration examples now use a south-facing front: inputs
+from south (3) to north (2), outputs from north (2) to south (3). The six capture
+transposer UUIDs are explicit for the copy form.
+The production logic has not changed and the 32 simulated tests were rerun
+successfully after this change. This new placement still requires in-game
+validation; it does not constitute a new independent physical validation.
 
 ## Verdict
 
-**Aucun bloquant restant identifie lors de la derniere revue independante du code audite.** Les corrections finales de placement des trois stations plasma et de prechargement des poussieres sont couvertes par les tests locaux. **Pas encore qualifie en jeu et pas d'optimalite globale prouvee.**
+**No remaining blockers identified during the latest independent review of the audited code.** The final corrections to the placement of the three plasma stations and dust preloading are covered by local tests. **Not yet validated in-game and no proven global optimality.**
 
-32 tests simules executes avec LuaJ 3.0.1 / Java. L'audit couvre dosage, ordre d'activation, reservations multi-exotiques, protocole, reprises refusees et API cibles. Il ne garantit pas la securite d'un montage different du guide.
+32 simulated tests run with LuaJ 3.0.1 / Java. The audit covers dosing, activation order, multi-exotic reservations, protocol, rejected resumptions and target APIs. It does not guarantee the safety of a setup that differs from the guide.
 
-## Problemes trouves et corriges
+## Issues Found and Fixed
 
-| Probleme | Correction |
+| Issue | Fix |
 | --- | --- |
-| Les proxies OC peuvent exposer des tables appelables, pas des fonctions Lua | Detection des fonctions et tables `__call`, regression sur les deux checks workers |
-| Le coordinateur synchrone immobilisait le plasma pendant une livraison exotique | RPC asynchrones, un job plasma et plusieurs livraisons independantes, test d'integration avec reponses hors ordre |
-| Un cache de 64 resultats arretait la production apres 64 jobs | Cache borne et compteur monotone anti-rejeu ; plus de trois vies de cache testees |
-| Des tirages faciles pouvaient passer continuellement devant un ancien tirage lourd | Priorite au tour le plus ancien, puis au volume et a l'identifiant |
-| Les archives fluides finies bloquaient au changement de matiere | Injection passive ME, quantite effectivement transferee et capture vide comme preuves |
-| Une sortie QGP pleine peut deborder vers les hatches d'indices | Reserve d'un lot complet controlee avant dosage et a nouveau avant activation |
-| Les journaux OC bufferises ne prouvent pas la durabilite apres crash serveur | `--arm` a chaque lancement et refus d'une reprise non idle ; aucune promesse d'atomicite inter-mods |
-| Trop d'IO a placer autour d'un seul transposer sur une facade plane | Trois stations plasma independantes dans la configuration fournie |
-| Export poussiere maintenu a un item, inutilement lent | Prechargement du lot borne, test d'une dose de 54 poussieres transferee en une operation |
+| OC proxies can expose callable tables rather than Lua functions | Detection of functions and `__call` tables, regression testing of both worker checks |
+| The synchronous coordinator held up plasma production during an exotic delivery | Asynchronous RPCs, one plasma job and multiple independent deliveries, integration test with out-of-order responses |
+| A cache of 64 results stopped production after 64 jobs | Bounded cache and monotonic anti-replay counter; more than three cache lifetimes tested |
+| Easy draws could continually jump ahead of an old, demanding draw | Priority to the oldest round, then volume and identifier |
+| Finite fluid archives blocked on material changes | Passive ME injection, actual quantity transferred and empty capture as evidence |
+| A full QGP output can overflow into the clue hatches | Space for a full batch checked before dosing and again before activation |
+| Buffered OC journals do not prove durability after a server crash | `--arm` at every startup and refusal to resume from a non-idle state; no promise of cross-mod atomicity |
+| Too much IO to place around a single transposer on a flat front | Three independent plasma stations in the supplied configuration |
+| Dust export held at one item, unnecessarily slow | Preloading of the bounded batch, test of a 54-dust dose transferred in one operation |
 
-## Verification des API
+## API Verification
 
-- `transferFluid(sourceSide, sinkSide, count, sourceTank)` retourne `boolean, moved`. Le tank source est zero-based dans le tag OC cible. Aucun tank destination en argument.
-- Les interfaces ME blocs acceptent les descripteurs de stacks par table. Les buffers fluides ont une capacite de 16 000 mB par emplacement ; le code procede par morceaux.
-- Les interfaces fluides passives acceptent l'injection dans le reseau ME. Le code n'attend pas une accumulation dans leur buffer local.
-- Computronics expose le suivi d'activite et `setWorkAllowed`, qui prend effet au tick suivant. L'etat est confirme avant le chargement.
-- Le remplacement du journal par `filesystem.rename` est supporte sur les backends natifs OC examines, mais ne rend pas les sauvegardes du monde atomiques.
-- Le catalogue correspond a 70 poussieres et dix fluides QGP, pas a tous les plasmas craftables.
+- `transferFluid(sourceSide, sinkSide, count, sourceTank)` returns `boolean, moved`. The source tank is zero-based in the target OC tag. No destination tank argument.
+- Full-block ME interfaces accept table-based stack descriptors. Fluid buffers have a capacity of 16 000 mB per slot; the code works in chunks.
+- Passive fluid interfaces accept injection into the ME network. The code does not wait for accumulation in their local buffer.
+- Computronics exposes activity tracking and `setWorkAllowed`, which takes effect on the next tick. The state is confirmed before loading.
+- Journal replacement using `filesystem.rename` is supported on the native OC backends examined, but does not make world saves atomic.
+- The catalog corresponds to 70 QGP dusts and ten QGP fluids, not all craftable plasmas.
 
-## Conditions indispensables
+## Essential Conditions
 
-- `insertIdsInConverters=true`, ou les 70 overrides poussiere verifes. Par defaut, `oreNames` peut manquer : sans adaptation, le premier puzzle sera refuse.
-- Sortie QGP physiquement verrouillee, exclusivement alimentee par son exotique. `qgpPerCycle` doit correspondre au Pex reel capture lors du tirage.
-- IO isoles, hatches initialement vides et interfaces blocs. Pas de doublons physiques caches sous plusieurs adresses/cotes.
-- Evacuation QGP externe et evacuation du coffre d'archive items. Ne pas extraire les indices avant leur lecture par le worker.
-- Energie suffisante au lancement et pour la generation du prochain puzzle. Le solde wireless n'est pas mesure par ces programmes.
+- `insertIdsInConverters=true`, or the 70 verified dust overrides. By default, `oreNames` may be missing: without adaptation, the first puzzle will be rejected.
+- Physically locked QGP output, fed exclusively by its exotic module. `qgpPerCycle` must match the actual Pex captured at the draw.
+- Isolated IO, initially empty hatches and full-block interfaces. No physical duplicates hidden under multiple addresses/sides.
+- External QGP extraction and emptying of the item archive chest. Do not extract clues before the worker reads them.
+- Sufficient energy at startup and to generate the next puzzle. The wireless balance is not measured by these programs.
 
-## Couverture executee
+## Executed Test Coverage
 
-- Bornes poussiere 1..6 et fluide 1..63, exactement sept identites, refus des inconnues et doublons.
-- Conversion sans multiplication des entrees par Pex, batch borne par matiere et equite des tours.
-- Ecriture avant action, refus des journaux non idle/temp, exigence de confirmation operateur.
-- Authentification par adresses/port/ID, doublons, anciens IDs evinces, reponses hors ordre, refus des reemissions automatiques.
-- Confirmation au tick suivant, tables OC appelables, tank zero-based, blocs de 16 000 mB et transfert partiel.
-- Production plasma multi-executions, preuve de fin exotique ultrarapide et absence de redosage en l'absence de preuve.
-- Sortie QGP pleine, reserve exacte, mauvaise identite et reserve perdue apres dosage.
-- Chevauchement plasma/livraisons multi-exotiques et nettoyage sur erreur du lanceur.
+- Dust bounds 1..6 and fluid bounds 1..63, exactly seven identities, rejection of unknown identities and duplicates.
+- Conversion without multiplying inputs by Pex, bounded per-material batches and round fairness.
+- Write before action, rejection of non-idle/temp journals, operator confirmation requirement.
+- Authentication by addresses/port/ID, duplicates, old evicted IDs, out-of-order responses, refusal of automatic retransmissions.
+- Next-tick confirmation, callable OC tables, zero-based tank, 16 000 mB chunks and partial transfer.
+- Multi-execution plasma production, ultrafast exotic completion evidence and no redosing without evidence.
+- Full QGP output, exact free capacity, wrong identity and free capacity lost after dosing.
+- Overlap between plasma production and multi-exotic deliveries, and launcher error cleanup.
 
-## Risques residuels
+## Residual Risks
 
-1. Aucun essai dans un monde GTNH reel. Les temps et les interactions physiques doivent etre qualifies.
-2. Les erreurs et redemarrages ambigus demandent une intervention ; aucune reprise automatique n'est livree.
-3. Une partition reseau peut retarder une pause distante. L'arret logiciel n'est pas un dispositif de securite materiel.
-4. Les plafonds logiciels doivent accepter au moins une dose complete. Le code peut faire executer plusieurs recettes internes, mais ne coupe pas une reservation individuelle en plusieurs jobs reseau.
-5. L'heuristique ne minimise pas exactement le makespan sous toutes les contraintes d'energie et de transfert.
+1. No testing in a real GTNH world. Timing and physical interactions must be validated.
+2. Ambiguous errors and restarts require intervention; no automatic recovery is provided.
+3. A network partition can delay a remote pause. Software shutdown is not a hardware safety device.
+4. Software limits must accommodate at least one full dose. The code can have multiple internal recipes executed, but does not split an individual reservation into multiple network jobs.
+5. The heuristic does not exactly minimize makespan under all energy and transfer constraints.
 
-## Sources cibles
+## Target Sources
 
-- [GT5 - puzzle QGP](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/thing/metaTileEntity/multi/godforge/MTEExoticModule.java)
-- [GT5 - recettes et pools](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java)
-- [OC - transferts](https://github.com/GTNewHorizons/OpenComputers/blob/1.13.3-GTNH/src/main/scala/li/cil/oc/server/component/traits/InventoryTransfer.scala)
-- [AE2-NH - buffers fluides](https://github.com/GTNewHorizons/Applied-Energistics-2-NH/blob/1.0.21/src/main/java/com/glodblock/github/util/DualityFluidInterface.java)
-- [Computronics - machines GT](https://github.com/GTNewHorizons/Computronics/blob/1.10.0-GTNH/src/main/java/pl/asie/computronics/integration/gregtech/gregtech5/DriverMachine.java)
+- [GT5 - QGP puzzle](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/thing/metaTileEntity/multi/godforge/MTEExoticModule.java)
+- [GT5 - recipes and pools](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java)
+- [OC - transfers](https://github.com/GTNewHorizons/OpenComputers/blob/1.13.3-GTNH/src/main/scala/li/cil/oc/server/component/traits/InventoryTransfer.scala)
+- [AE2-NH - fluid buffers](https://github.com/GTNewHorizons/Applied-Energistics-2-NH/blob/1.0.21/src/main/java/com/glodblock/github/util/DualityFluidInterface.java)
+- [Computronics - GT machines](https://github.com/GTNewHorizons/Computronics/blob/1.10.0-GTNH/src/main/java/pl/asie/computronics/integration/gregtech/gregtech5/DriverMachine.java)
