@@ -1,61 +1,39 @@
 # LazyQGP
-GTNH automation scripts for OC to deal with Quark-Gluon Plasma production, with one shared Plasma Module and several Exotic Modules.
+QGP feeder for OpenComputers, using the same Green / Purple / Blue idea as [LazyMagmatter](../magmatter).
 
-Same idea as the Magmatter setup: Green for the output clues, Blue for plasma input, and Purple for plasma storage.
-The difference is that QGP needs **seven different plasmas**, and the program also controls the Plasma Module to produce whatever is needed.
-You need one coordinator computer, one plasma computer, and one computer per Exotic Module. Start with a single Exotic Module, so **3 OC computers**.
+One computer, one Exotic Module, two files: `config.lua` and `main.lua`.
+Put **one ME Output Bus and one ME Output Hatch** on the structure, connected to Green, and **one Advanced ME Stocking Input Hatch** connected to Blue. Turn Magmatter mode **off** before generating the puzzle.
 
-On Green, clues are first read through the transposers and recorded; only then are they removed.
-The six fluid outputs feed passive ME interfaces. The item output feeds a chest with at least 54 slots and an ME import bus.
-No trash here, no Space / Time reinsertion, and no network-wide ME read that would mix clues from multiple modules.
+Green stores the output clues so OC can read them before trashing them. Use a full-block ME Fluid/Dual Interface and an adapter; it must expose network reads, item configuration and fluid configuration.
+A transposer takes items from that interface to an item trash, and fluids to a fluid trash. No Crafting Card on Green, no automatic extraction or unrestricted void storage bus before the script reads the clues.
+Route `quarkgluonplasma` to product storage through a QGP-filtered storage bus, priority 1000. The script never selects QGP for trash.
 
-Blue uses two ME fluid interfaces, two transposers, and two Quadruple Input Hatches IV: four compartments in the first hatch and three in the second.
-These interfaces connect directly to Purple. **Blue is a dosing area, not an additional ME subnet.**
-Unlike Magmatter, there is no intermediate tank exposed through a storage bus: the transposer feeds the hatch directly so the program can verify the quantities actually delivered.
+Purple stores/crafts the plasmas. Put a **Crafting Card** in its full-block ME Fluid Interface, with working plasma patterns, ingredients and crafting CPUs on Purple's network.
+The output transposer sends exact amounts from that interface into a **passive ME Fluid Interface on Blue**. The descriptor selects the fluid; the program counts how much actually moves.
+Purple buffers up to 16,000 mB per slot; keep spare storage for leftovers returned after clearing the selection.
 
-Purple receives the plasmas produced by the shared module. Normal materials come from a different ME network.
-Green is also a separate ME network. No other consumer may drain Purple while plasma is reserved.
-ME interfaces must be **full blocks**, not multipart versions. Output interfaces must have no export configuration.
+Blue is isolated fluid storage for this module's seven doses. Give it space for at least seven fluid types and all seven quantities.
+Connect its stocking hatch, enable **auto-pull**, and set the minimum amount to **1**. No other consumer, bulk-stock connection or automatic refill on Blue.
 
-The finished QGP has its own output hatch, **locked to `quarkgluonplasma`**, with independent extraction.
-It must have enough free space for a complete batch, or `1000 * Pex` mB; otherwise, the program will not dose the inputs.
-Storage bus priority does not replace this lock or the free-space requirement.
+```text
+Exotic ME outputs -> GREEN -> interface -> transposer -> item/fluid trash
+PURPLE + crafting -> interface -> transposer -> passive BLUE interface
+BLUE fluid storage -> Advanced ME Stocking Input Hatch -> Exotic
+```
 
-<img width="1000" alt="Overview: plasma production, Purple reserve, Blue dosing, Green clues, and separate QGP output" src="setup.svg" />
+Default sides, relative to each transposer: Purple/Green interface **west (4)**, Blue interface/item trash **east (5)**, fluid trash **up (1)**.
+Connect the three interfaces and two transposers to OC through adapters/cables. Fill their full UUIDs in `config.lua`; adjust sides if your placement differs.
+Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection and `insertIdsInConverters=true`, or provide verified `name@damage` dust mappings in the config. No database or Computronics controller is needed.
 
-The module fronts face **south**. Stand to the south and look north; use F3 to avoid reversing the layout.
-Each transposer is directly south of its hatch, with the ME interface or chest one more block to the south.
-That puts the machine **north of the transposer, side 2**, and the interface / chest **south, side 3**.
-Inputs transfer `3 -> 2`; outputs transfer `2 -> 3`. The adapter must touch the controller directly, not a casing.
-Transposer Q reads the QGP output. The pipe extracting the product goes underneath that hatch.
+Copy both files to `/home/qgp`, start with empty Blue storage and clean interface buffers, sufficient power and loaded chunks, then run:
+```sh
+cd /home/qgp
+lua main.lua
+```
 
-<img width="1000" alt="Hatch positions on the south-facing fronts of the Plasma Module and Exotic Module, with transposer sides" src="facade.svg" />
+It records seven stable clues, trashes those exact clues, delivers the seven doses, then waits for the stocking hatch to consume them. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.**
+Missing stock, crafting, lag, blocked trash or full Blue storage: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
+A lost transfer result pauses instead of guessing. If `qgp.pending` exists after a stop/crash, inspect the machine, clear/reconcile Green and Blue and the interface buffers before removing it and restarting. This is not a crash-atomic delivery guarantee.
 
-The Purple subnet looks like this: it exposes only the plasmas needed for QGP and supplies only the dosing interfaces.
-The Plasma Module output feeds it through a passive interface; the Exotic worker configures the two Blue interfaces.
-An interface buffers 16,000 mB per slot, so the program transfers larger doses in chunks as needed.
-Each Quadruple Input Hatch IV compartment holds 64,000 mB. The seventh dose goes into E's third compartment; its fourth compartment stays unused.
-
-<img width="1000" alt="Purple storage and the two dosing stations feeding the seven compartments in use" src="purple.svg" />
-
-To install, copy this folder to `/home/qgp` on every OpenOS computer, then fill in `config_plasma.lua`, `config_exotic.lua`, or `config_coordinator.lua` for that computer's role.
-Addresses must be **full UUIDs**. The controller component is named `gt_machine`: do not use the adapter's address instead.
-The examples stay at `configured=false` until you fill them in. Configurations for other roles may remain disabled on that computer.
-Start with **Pex = 1 in the Exotic GUI and `qgpPerCycle = 1000` in its configuration**, then set `configured=true` in the three configurations being used.
-With the supplied limits, the Plasma Module needs both an input hatch **and** an output hatch holding at least **64,000 mB** each.
-
-PS: no T3 database is needed in this version. Set `insertIdsInConverters=true` on the OC server and allow stack inspection; otherwise, fill in all 70 dust identities in `config_catalog.lua`.
-
-For the first startup: empty inputs and clue-capture hardware, no puzzle already generated outside the program, idle machines, a locked QGP output, sufficient power, and loaded chunks.
-Run `--check` on all three computers, then `--arm` on the Plasma worker, the Exotic worker, and finally the coordinator. Full commands are in the [technical guide](TECHNICAL-GUIDE.md#startup).
-
-This program waits for resources and free space within its configured timeouts. Do not call it "interruption proof": after a partial transfer or an ambiguous crash, it stops to avoid dosing twice.
-**Do not delete journals to force a restart.** The next seven clues are the completion witness, not a product counter in a shared ME network.
-
-For dosing, a dust clue with stack size `n` requires converting `9n` dust into `1296n mB` of plasma; a fluid clue of `a mB` requires converting and delivering `1000a mB`.
-**Pex multiplies QGP output, not the seven doses.** The Magmatter formula `|Space - Time| * 144` does not apply here.
-
-Target: GTNH daily 871 / GT5 5.09.55.57, OC 1.13.3-GTNH, AE2-NH 1.0.21, Computronics 1.10.0-GTNH.
-**32 simulated tests; not yet validated in-game.** Details, hardware, and adding Exotic Modules: [TECHNICAL-GUIDE.md](TECHNICAL-GUIDE.md). Limitations and code review: [AUDIT.md](AUDIT.md).
-
-Presentation inspired by [LazyMagmatter](../magmatter), with original diagrams and QGP-specific logic.
+One isolated Green/Blue pair per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
+Tested in simulation, **not yet validated in-game**.
