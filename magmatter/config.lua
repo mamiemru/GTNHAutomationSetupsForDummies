@@ -6,6 +6,7 @@ local config = {
   -- ===== Components =====
   greenInterfaceAddress  = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", -- adapter next to ME dual interface / controller of GREEN (input) subnet
   purpleInterfaceAddress = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", -- adapter next to ME dual interface of PURPLE (plasma storage) subnet
+  databaseAddress        = nil, -- optional: leave nil to use the Database Upgrade (Tier 3) installed in this computer
  
   outputTransposerAddress = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", -- moves plasma purple -> blue
   purpleSide = sides.west,  -- side touching the PURPLE interface
@@ -13,30 +14,29 @@ local config = {
  
   clearTransposerAddress = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", -- empties green
   greenSide = sides.west,   -- side touching the GREEN interface
-  trashSide = sides.east,   -- side touching the item trash
+  trashSide = sides.east,   -- side touching the void / trash tank
  
   interfaceConfigSlot = 1,  -- config slot of the purple interface used to select the plasma
+  interfaceFluidIndex = 1,  -- 2nd argument ("index") of setFluidInterfaceConfiguration(slot, index, database, entry)
  
   -- ===== The two fluids to subtract (confirmed names) =====
   enlarged = { name = "spatialfluid",  label = "spatially enlarged" },
   tachyon  = { name = "temporalfluid", label = "tachyon rich" },
  
-  -- Permanent Green items to ignore, by exact label. Only the captured dust is trashed.
+  -- Items (by exact label) that live in the green network permanently and must NOT be cleared,
+  -- e.g. { "Cosmic Neutronium Dust" }. Leave empty to clear every item.
   ignoreItems = {},
-  -- Pack-specific name@damage -> exact key in config.plasmas, if needed.
-  dustOverrides = {},
  
   -- ===== Behaviour =====
   chunk        = 16000,
   retrySeconds = 5,
-  -- Maximum time allowed for one physical step. A timeout abandons the cycle.
-  stageTimeoutSeconds = 120,
   idleSeconds  = 5,
   logFile      = "magmatter.log",
 }
  
 -- ===== Magmatter plasmas =====
--- Magmatter draw pool in GT5 5.09.55.57 (not all Plasma Module outputs).
+-- db = slot in the Database Upgrade holding that plasma's fluid drop.
+-- Fill the database in THIS order (slot 1 = Awakened Draconium, ...), or edit db numbers.
 local list = {
   { "Awakened Draconium",  "plasma.draconiumawakened" },
   { "Bedrockium",          "plasma.bedrockium" },
@@ -51,14 +51,17 @@ local list = {
   { "Infinity",            "plasma.infinity" },
   { "Neutronium",          "plasma.neutronium" },
   { "Rhugnor",             "plasma.rhugnor" },
+  { "Six-Phased Copper",   "plasma.sixphasedcopper" },
   { "Tritanium",           "plasma.tritanium" },
 }
 config.plasmas = {}
-for _, p in ipairs(list) do config.plasmas[p[1]] = { fluid = p[2] } end
+for i, p in ipairs(list) do config.plasmas[p[1]] = { fluid = p[2], db = i } end
  
 -- ===== Plasma selection =====
--- Amount sent to Blue = (Space - Time) * 144 for the one-dust Magmatter clue.
-config.multiplier = 144
+-- The dust in the green network picks the plasma: its label/name (e.g. "Awakened Draconium Dust")
+-- is stripped of "dust" and matched to the plasma list above.
+-- Amount sent to blue = |enlarged - tachyon| * multiplier
+config.multiplier = 144  -- the "x" (same factor God Forge Control uses for magmatter)
  
 return config
  
