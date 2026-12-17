@@ -75,7 +75,7 @@ local dusts = {}
 for damage, material in pairs({
   [2976] = "Awakened Draconium", [2395] = "Bedrockium", [2982] = "Cosmic Neutronium",
   [2975] = "Draconium", [2984] = "Flerovium", [2978] = "Ichorium", [2397] = "Infinity",
-  [2129] = "Neutronium", [2329] = "Tritanium",
+  [2129] = "Neutronium", [2329] = "Tritanium", [147] = "Six-Phased Copper",
 }) do dusts["gregtech:gt.metaitem.01@" .. damage] = material end
 for name, material in pairs({CelestialTungsten = "Celestial Tungsten", ChromaticGlass = "Chromatic Glass",
   Dragonblood = "Dragonblood", Hypogen = "Hypogen", Rhugnor = "Rhugnor"}) do
