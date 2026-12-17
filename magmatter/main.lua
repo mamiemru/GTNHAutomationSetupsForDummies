@@ -1,427 +1,201 @@
--- main.lua : Magmatter plasma feeder
--- green (input) -> |enlarged - tachyon| * mult -> plasma purple -> blue -> clear green
--- Never crashes / never gives up: every failure waits `retrySeconds` and retries.
--- Stop with Q (or Ctrl+Alt+C).
--- doc:
--- Program par claude code, il demande un subnet green (output des elements)
--- subnet blue (input des elements/plasma), purple (storage des plasma)
--- dans le subnet vert placer une storage bus pour virer la magmatter ailleur, une stocking set en space et time pour re insertion.
--- les 3 channels ont un adapteur connecté à une interface, le channel purple to blue a un transposer d'une interface vers un tank 
--- le tank est storage bus sur le blue, il y a un autre transposer depuis l'interface du sub green vers une trash à item.
- 
+-- Magmatter feeder for GT5 5.09.55.57 / OC 1.13.3-GTNH.
 local component = require("component")
-local event     = require("event")
-local CFG       = require("config")
- 
-------------------------------------------------------------------
--- Logging (screen + file, file errors ignored)
-------------------------------------------------------------------
-local function log(...)
-  local parts = {}
-  for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
-  local line = os.date("%d.%m.%Y %H:%M:%S") .. " " .. table.concat(parts, " ")
+local computer = require("computer")
+local event = require("event")
+local cfg = assert(loadfile("./config.lua"))()
+local STOP = {}
+local TIMEOUT = {}
+
+local function log(message)
+  local line = os.date("%d.%m.%Y %H:%M:%S") .. " " .. message
   print(line)
   pcall(function()
-    local f = io.open(CFG.logFile, "a")
-    if f then f:write(line .. "\n") f:close() end
+    local file = io.open(cfg.logFile, "a")
+    if file then file:write(line .. "\n"); file:close() end
   end)
 end
- 
-------------------------------------------------------------------
--- Stop / interrupt handling
-------------------------------------------------------------------
-local STOP = {}                                  -- sentinel error value
- 
-local function isInterrupt(err)
-  return err == STOP or (type(err) == "string" and err:find("interrupted", 1, true) ~= nil)
+
+local function wait(seconds)
+  local deadline = computer.uptime() + seconds
+  while computer.uptime() < deadline do
+    local _, _, _, code = event.pull(math.max(0, deadline - computer.uptime()), "key_down")
+    if code == 16 then error(STOP, 0) end
+  end
 end
- 
--- sleeps `s` seconds, wakes early and stops when Q is pressed
-local function wait(s)
-  local deadline = os.time() -- fallback (unused when events work)
-  local ok, name, _, _, code = pcall(event.pull, s, "key_down")
-  if not ok then error(name, 0) end              -- "interrupted" from Ctrl+Alt+C
-  if name == "key_down" and code == 16 then error(STOP, 0) end   -- Q
+
+local function interrupted(err)
+  return err == STOP or (type(err) == "string" and err:find("interrupted", 1, true))
 end
- 
--- retry fn until it returns a truthy value without error
-local function retry(label, fn)
+
+local function retry(operation, fn, deadline)
   while true do
-    local res = table.pack(pcall(fn))
-    if res[1] and res[2] then return table.unpack(res, 2, res.n) end
-    if not res[1] and isInterrupt(res[2]) then error(res[2], 0) end
-    log("[retry]", label, "->", res[1] and "no result" or tostring(res[2]))
-    wait(CFG.retrySeconds)
+    if deadline and computer.uptime() >= deadline then error(TIMEOUT, 0) end
+    local ok, value, reason = pcall(fn)
+    if ok and value then return value end
+    if not ok and value == TIMEOUT then error(TIMEOUT, 0) end
+    if not ok and interrupted(value) then error(value, 0) end
+    log("[wait] " .. operation .. ": " .. tostring(ok and (reason or "not ready") or value))
+    wait(math.min(cfg.retrySeconds, deadline and math.max(0, deadline - computer.uptime()) or cfg.retrySeconds))
   end
 end
- 
-local function getComponent(address, what)
-  return retry("component " .. what, function()
-    local full = component.get(address)
-    if not full then error("not found: " .. tostring(address)) end
-    return component.proxy(full)
-  end)
-end
- 
-------------------------------------------------------------------
--- Green network reading
-------------------------------------------------------------------
-local function matches(fluid, spec)
-  if fluid.name and fluid.name == spec.name then return true end
-  local label = fluid.label and fluid.label:lower() or ""
-  return spec.label ~= nil and label:find(spec.label, 1, true) ~= nil
-end
- 
--- lowercase, letters/digits only: "Six-Phased Copper Dust" -> "sixphasedcopperdust"
-local function norm(s) return (tostring(s or ""):lower():gsub("[^%w]", "")) end
- 
--- normalized plasma name -> plasma label (e.g. "sixphasedcopper" -> "Six-Phased Copper")
-local plasmaByNorm = {}
-for label in pairs(CFG.plasmas) do plasmaByNorm[norm(label)] = label end
- 
--- "Awakened Draconium Dust" / "Dust of Draconium" / "dustDraconium" -> "Draconium"
-local function plasmaFromDust(item)
-  -- same patterns as the God Forge Control repo: "Pile of X Dust" and "X Dust"
-  if item.label then
-    local name = item.label:match("Pile of%s(.+)%sDust") or item.label:match("(.+) Dust")
-    if name and plasmaByNorm[norm(name)] then return plasmaByNorm[norm(name)] end
-  end
-  local candidates = {}
-  for _, raw in ipairs({ item.label, item.name }) do
-    if raw then
-      local n = norm(raw)
-      candidates[#candidates + 1] = n:gsub("dust$", "")            -- "...dust"
-      candidates[#candidates + 1] = n:gsub("^dustof", "")           -- "dust of ..."
-      candidates[#candidates + 1] = n:gsub("^dust", "")             -- "dust..."
-    end
-  end
-  for _, c in ipairs(candidates) do
-    if plasmaByNorm[c] then return plasmaByNorm[c] end
-  end
-  return nil
-end
- 
-local function isDust(item)
-  return norm(item.label):find("dust", 1, true) ~= nil or norm(item.name):find("dust", 1, true) ~= nil
-end
- 
--- items listed in CFG.ignoreItems (by label) are never counted, pulled or used as the input dust
-local ignored = {}
-for _, label in ipairs(CFG.ignoreItems or {}) do ignored[label] = true end
-local function ignoredItem(item) return ignored[item.label] == true end
- 
--- returns { e, t, kinds, dust (item or nil), plasma (label or nil) }
--- kinds = number of different fluids + items present (0 = green is empty)
-local function readGreen(green)
-  return retry("read green network", function()
-    local fluids = green.getFluidsInNetwork()
-    if type(fluids) ~= "table" then error("getFluidsInNetwork returned " .. type(fluids)) end
-    local items = green.getItemsInNetwork()
-    if type(items) ~= "table" then error("getItemsInNetwork returned " .. type(items)) end
- 
-    local e, t, kinds = 0, 0, 0
-    for _, f in ipairs(fluids) do
-      if (f.amount or 0) > 0 then
-        kinds = kinds + 1
-        if matches(f, CFG.enlarged) then e = e + f.amount
-        elseif matches(f, CFG.tachyon) then t = t + f.amount end
-      end
-    end
- 
-    local dust, plasma
-    for _, it in ipairs(items) do
-      if (it.size or 0) > 0 and not ignoredItem(it) then
-        kinds = kinds + 1
-        if not dust and isDust(it) then
-          dust = it
-          plasma = plasmaFromDust(it)
-        end
-      end
-    end
-    return { e = e, t = t, kinds = kinds, dust = dust, plasma = plasma, items = items, fluids = fluids }
-  end)
-end
- 
-------------------------------------------------------------------
--- Actions
-------------------------------------------------------------------
--- GTNH wiki lists setFluidInterfaceConfiguration(slot, index, database, entry), older builds
--- take (slot, database, entry). Try the documented form first, remember whichever works.
-local workingForm = nil
- 
--- The Database Upgrade lives in the computer itself (like the God Forge Control repo uses
--- component.database). It is filled automatically with the plasma fluid drops at startup.
-local function database()
-  if CFG.databaseAddress then
-    local full = component.get(CFG.databaseAddress)
-    if full then return component.proxy(full) end
-  end
-  if component.isAvailable("database") then return component.database end
-  error("no Database Upgrade found in this computer")
-end
- 
-local function fillDatabase()
-  retry("fill database with plasma fluid drops", function()
-    local db = database()
-    for label, p in pairs(CFG.plasmas) do
-      local ok = db.set(p.db, "ae2fc:fluid_drop", 0, '{Fluid:"' .. p.fluid .. '"}')
-      if ok == false then error("cannot save " .. label .. " to database") end
-    end
-    -- drops of the two input fluids, used to pull them out of the green network when clearing
-    db.set(79, "ae2fc:fluid_drop", 0, '{Fluid:"' .. CFG.enlarged.name .. '"}')
-    db.set(80, "ae2fc:fluid_drop", 0, '{Fluid:"' .. CFG.tachyon.name .. '"}')
-    return true
-  end)
-end
- 
-local docLogged = false
-local function logSignature(purple, fn)
-  if docLogged then return end
-  docLogged = true
-  pcall(function()
-    log("[info] real signature on your adapter:", tostring(component.doc(purple.address, fn)))
-    local names = {}
-    for name in pairs(component.methods(purple.address)) do
-      if name:lower():find("interface") or name:lower():find("config") then names[#names + 1] = name end
-    end
-    table.sort(names)
-    log("[info] interface/config methods:", table.concat(names, ", "))
-  end)
-end
- 
--- Sets a fluid config slot on an ME interface (single attempt, errors if every form fails)
-local function setFluidConfig(purple, slot, fluid, entry)
-  do
-    local db = database().address
-    local idx = CFG.interfaceFluidIndex or 1
- 
-    -- Your adapter reported "bad argument #2 (table expected)" for the (slot, database, entry)
-    -- forms, so the fluid-stack-table forms come first.
-    local forms = {
-      function() return purple.setFluidInterfaceConfiguration(slot, { name = fluid, amount = 1 }) end,
-      function() return purple.setFluidInterfaceConfiguration(slot, { name = fluid }) end,
-      function() return purple.setFluidInterfaceConfiguration(slot, { name = fluid, amount = 1000 }) end,
-      function() return purple.setFluidInterfaceConfiguration(slot, idx, db, entry) end,
-      function() return purple.setFluidInterfaceConfiguration(slot, db, entry) end,
-      function() return purple.setInterfaceConfiguration(slot, db, entry, 1) end,
-    }
-    local order = {}
-    if workingForm then order[1] = workingForm end
-    for i = 1, #forms do if i ~= workingForm then order[#order + 1] = i end end
- 
-    local errs = {}
-    for _, i in ipairs(order) do
-      local ok, res = pcall(forms[i])
-      if ok and res then workingForm = i return true end
-      if not ok and isInterrupt(res) then error(res, 0) end
-      errs[#errs + 1] = "form" .. i .. ": " .. tostring(ok and "returned false" or res)
-    end
-    logSignature(purple, "setFluidInterfaceConfiguration")
-    error(table.concat(errs, " | "))
-  end
-end
- 
-local function selectPlasma(purple, entry, fluid)
-  retry("select plasma on purple interface", function()
-    return setFluidConfig(purple, CFG.interfaceConfigSlot, fluid, entry)
-  end)
-end
- 
-local function movePlasma(xp, amount)
-  local remaining = amount
-  while remaining > 0 do
-    local want = math.min(remaining, CFG.chunk)
-    local moved = retry("move plasma purple -> blue", function()
-      local ok, n = xp.transferFluid(CFG.purpleSide, CFG.blueSide, want)
-      if not ok or type(n) ~= "number" or n <= 0 then
-        error("nothing moved (no plasma in purple or blue full)")
-      end
-      return n
-    end)
-    remaining = remaining - moved
-    log(string.format("moved %d mB, %d left", moved, math.max(remaining, 0)))
-  end
-end
- 
--- Items/fluids sitting in the ME network are NOT visible to a transposer: they have to be pulled
--- into the green interface first (interface config = "keep N of this in stock"), and then the
--- transposer moves them from the interface to the trash.
-local lastLabel, lastSize, sameRounds = nil, nil, 0
-local skipped = {}   -- labels that did not shrink for several rounds (skipped until green is empty)
- 
--- Stores exactly `it` in database slot `dbSlot`. GT dusts share one item id and differ only by
--- damage, so the filter must contain name+damage; the stored entry is read back and checked,
--- otherwise AE would silently store "the first item" (= Cosmic Neutronium Dust).
--- `store` ignores the filter on this build (it returned the wrong dust), so instead we store a
--- whole batch of items into database slots FIRST_DB..LAST_DB and search the database for the
--- entry whose label is the dust we want. Returns that database slot.
-local FIRST_DB, LAST_DB = 16, 78
- 
-local function findInDatabase(db, label)
-  for s = FIRST_DB, LAST_DB do
-    local ok, stack = pcall(db.get, s)
-    if ok and type(stack) == "table" and stack.label == label then return s end
-  end
-  return nil
-end
- 
-local function storeItem(green, db, it)
-  local slot = findInDatabase(db, it.label)           -- already stored earlier?
-  if slot then return slot end
- 
-  local filters = { {}, { name = it.name }, { name = it.name, damage = it.damage } }
-  for _, filter in ipairs(filters) do
-    local ok, res = pcall(green.store, filter, db.address, FIRST_DB, LAST_DB - FIRST_DB + 1)
-    if not ok and isInterrupt(res) then error(res, 0) end
-    if ok and res then
-      slot = findInDatabase(db, it.label)
-      if slot then return slot end
-    end
-  end
-  error("'" .. tostring(it.label) .. "' not found in database slots " .. FIRST_DB .. "-" .. LAST_DB
-    .. " after storing the network items")
-end
- 
-local function pullIntoInterface(green, state)
-  local db = database()
- 
-  -- Take the FIRST dust of the green network (then, if there is no dust left, the first other
-  -- item), put exactly that one in config slot 1 and nothing in the other slots.
-  local dusts, others = {}, {}
-  for _, it in ipairs(state.items or {}) do
-    if (it.size or 0) > 0 and not ignoredItem(it) and not skipped[it.label] then
-      if isDust(it) then dusts[#dusts + 1] = it else others[#others + 1] = it end
-    end
-  end
-  local it = dusts[1] or others[1]
-  if not it then
-    if next(skipped) ~= nil then skipped = {} end   -- everything was skipped once: start over
+
+local function stage(name, fn)
+  local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
+  log("[step] " .. name)
+  local ok, result = pcall(fn, deadline)
+  if ok then return result end
+  if result == TIMEOUT then
+    log("[timeout] " .. name .. "; abandoning cycle")
+  elseif interrupted(result) then
+    error(result, 0)
   else
-    -- stuck protection: same item and no decrease for 4 rounds -> skip it for now
-    if it.label == lastLabel and lastSize and it.size >= lastSize then
-      sameRounds = sameRounds + 1
-    else
-      sameRounds = 0
-    end
-    lastLabel, lastSize = it.label, it.size
-    if sameRounds >= 4 then
-      log("[warn] " .. tostring(it.label) .. " does not shrink, skipping it for now")
-      skipped[it.label] = true
-      sameRounds = 0
-      lastLabel, lastSize = nil, nil
-    end
- 
-    for s = 2, 9 do pcall(green.setInterfaceConfiguration, s) end  -- keep the other slots empty
-    local ok, err = pcall(function()
-      local dbSlot = storeItem(green, db, it)
-      if not green.setInterfaceConfiguration(1, db.address, dbSlot, math.min(it.size, 64)) then
-        error("setInterfaceConfiguration returned false")
-      end
-    end)
-    if ok then
-      log("[clear] pulling " .. tostring(it.label) .. " x" .. tostring(it.size))
-    else
-      if isInterrupt(err) then error(err, 0) end
-      log("[warn] cannot pull item " .. tostring(it.label) .. ": " .. tostring(err))
-    end
+    log("[failed] " .. name .. ": " .. tostring(result))
   end
- 
+  return nil
 end
- 
--- remove the "keep in stock" configs again so new inputs are not pulled into the interface
-local function releaseInterface(green)
-  for s = 1, 9 do pcall(green.setInterfaceConfiguration, s) end
-  for s = 1, 9 do pcall(green.setFluidInterfaceConfiguration, s) end
+
+local function bind(address, role, required)
+  local full = retry(role, function() return component.get(address) end)
+  local methods = assert(component.methods(full))
+  for _, name in ipairs(required) do
+    assert(methods[name] ~= nil, role .. " " .. full .. " is missing " .. name)
+  end
+  return assert(component.proxy(full))
 end
- 
-local function clearGreen(green, xp)
+
+-- Normal dust registry + metadata, not localized labels or partial matches.
+local dusts = {}
+for damage, material in pairs({
+  [2976] = "Awakened Draconium", [2395] = "Bedrockium", [2982] = "Cosmic Neutronium",
+  [2975] = "Draconium", [2984] = "Flerovium", [2978] = "Ichorium", [2397] = "Infinity",
+  [2129] = "Neutronium", [2329] = "Tritanium",
+}) do dusts["gregtech:gt.metaitem.01@" .. damage] = material end
+for name, material in pairs({CelestialTungsten = "Celestial Tungsten", ChromaticGlass = "Chromatic Glass",
+  Dragonblood = "Dragonblood", Hypogen = "Hypogen", Rhugnor = "Rhugnor"}) do
+  dusts["miscutils:itemDust" .. name .. "@0"] = material
+end
+for id, material in pairs(cfg.dustOverrides or {}) do dusts[id] = material end
+
+local ignored = {}
+for _, label in ipairs(cfg.ignoreItems or {}) do ignored[label] = true end
+local function dustKey(stack) return stack.name .. "@" .. stack.damage end
+
+local function readCycle(green)
+  local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
   while true do
-    local state = readGreen(green)
-    if state.kinds == 0 then
-      skipped, lastLabel, lastSize, sameRounds = {}, nil, nil, 0
-      releaseInterface(green)
-      return
-    end
-    pullIntoInterface(green, state)
-    wait(1)  -- give the interface a moment to import the configured stacks
-    local moved = 0
-    pcall(function()  -- dust (items) too
-      for slot = 1, xp.getInventorySize(CFG.greenSide) or 0 do
-        local n = xp.transferItem(CFG.greenSide, CFG.trashSide, 64, slot)
-        if type(n) == "number" then moved = moved + n end
+    local items = retry("read Green items", function() return green.getItemsInNetwork({}) end, deadline)
+    local dust, plasma
+    for _, item in ipairs(items) do
+      if item.size > 0 and not ignored[item.label] then
+        local material = dusts[dustKey(item)]
+        local entry = material and cfg.plasmas[material]
+        if not entry or item.hasTag then error("unexpected Green item: " .. dustKey(item), 0) end
+        if dust or item.size ~= 1 then error("expected exactly one Magmatter dust in Green", 0) end
+        dust, plasma = item, entry.fluid
       end
-    end)
-    if moved <= 0 then
-      log("[retry] clear green: nothing drained")
-      wait(CFG.retrySeconds)
+    end
+    if dust then
+      local fluids = retry("read Green fluids", function() return green.getFluidsInNetwork() end, deadline)
+      local space, time = 0, 0
+      for _, fluid in ipairs(fluids) do
+        if fluid.name == cfg.enlarged.name then space = space + fluid.amount end
+        if fluid.name == cfg.tachyon.name then time = time + fluid.amount end
+      end
+      if space >= 51 and space <= 99 and time >= 1 and time <= 49 then
+        return {dust = dust, plasma = plasma, amount = (space - time) * (cfg.multiplier or 144)}
+      end
+      log(string.format("[wait] dust detected, waiting for valid clues (seen %d/%d mB)", space, time))
+    else
+      log("[wait] waiting for the Magmatter dust")
+    end
+    wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime())))
+  end
+end
+
+-- Only retry a confirmed zero move. A thrown call could already have moved material.
+local function movedCount(moved, reason, limit)
+  if moved == nil and reason == "not enough energy" then return nil, reason end
+  assert(type(moved) == "number" and moved == math.floor(moved) and moved >= 0 and moved <= limit,
+    "unknown transfer result: " .. tostring(reason or moved))
+  return moved > 0 and moved or nil, "nothing moved"
+end
+
+local function clearGreen(green, xp, dust, deadline)
+  retry("configure Green dust filter for " .. dustKey(dust), function()
+    return green.setInterfaceConfiguration(1, {name = dust.name, damage = dust.damage, size = 1})
+  end, deadline)
+  while true do
+    local slot = retry("find " .. dustKey(dust) .. " in Green interface", function()
+      local slots, reason = xp.getInventorySize(cfg.greenSide)
+      if not slots then return nil, reason end
+      for slot = 1, slots do
+        local item, why = xp.getStackInSlot(cfg.greenSide, slot)
+        if why then return nil, why end
+        if item and item.name == dust.name and item.damage == dust.damage and not item.hasTag
+          and not ignored[item.label] then return slot end
+      end
+      return nil, "selected dust is not in the interface buffer"
+    end, deadline)
+    -- Do not replay a transfer that throws after possibly moving the dust.
+    local n, err = xp.transferItem(cfg.greenSide, cfg.trashSide, 1, slot)
+    local moved, reason = movedCount(n, err, 1)
+    if moved then
+      retry("clear Green item filter", function() return green.setInterfaceConfiguration(1) end, deadline)
+      return true
+    end
+    log("[wait] clear Green: " .. reason)
+    wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime())))
+  end
+end
+
+local function feed(purple, xp, cycle, deadline)
+  local slot = cfg.interfaceConfigSlot or 1
+  retry("select " .. cycle.plasma, function()
+    return purple.setFluidInterfaceConfiguration(slot, {name = cycle.plasma, amount = 1, size = 1})
+  end, deadline)
+  local remaining = cycle.amount
+  while remaining > 0 do
+    local tank = retry("read Purple export tank", function() return xp.getFluidInTank(cfg.purpleSide, slot) end, deadline)
+    if tank.name == cycle.plasma and tank.amount > 0 then
+      local count = math.min(remaining, tank.amount, cfg.chunk)
+      local moved, reason = xp.transferFluid(cfg.purpleSide, cfg.blueSide, count, slot - 1)
+      moved, reason = movedCount(moved, reason, count)
+      if moved then remaining = remaining - moved
+      else log("[wait] Purple -> Blue: " .. reason); wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime()))) end
+    else
+      log("[wait] Purple tank needs " .. cycle.plasma .. "; currently " .. tostring(tank.name or "empty"))
+      wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime())))
     end
   end
+  retry("clear Purple fluid filter", function() return purple.setFluidInterfaceConfiguration(slot) end, deadline)
+  return true
 end
- 
-------------------------------------------------------------------
--- One cycle
-------------------------------------------------------------------
-local function cycle(green, purple, xpOut, xpClr)
-  local s = readGreen(green)
-  local diff = s.e - s.t
- 
-  if diff == 0 then
-    -- equal (non-zero) amounts: nothing to send, clear. Zero: inputs still arriving, wait.
-    if s.e > 0 then clearGreen(green, xpClr) end
-    return
-  end
- 
-  local label = s.plasma
-  local entry = label and CFG.plasmas[label]
-  if not entry then
-    -- no dust yet / unknown dust: do NOT clear green, just wait and retry
-    log("[retry] no known dust in green (dust=" .. tostring(s.dust and s.dust.label) .. ")")
-    wait(CFG.retrySeconds)
-    return
-  end
-  local amount = math.floor(math.abs(diff) * 144)
-  local rule = { plasma = label .. " (" .. entry.fluid .. ")", mult = CFG.multiplier, db = entry.db }
-  log(string.format("enlarged=%d tachyon=%d diff=%d -> %s = %d mB",
-    s.e, s.t, diff, rule.plasma, amount))
- 
-  if amount > 0 then
-    selectPlasma(purple, rule.db, entry.fluid)
-    movePlasma(xpOut, amount)
-  end
-  clearGreen(green, xpClr)
-  log("cycle done")
-end
- 
-------------------------------------------------------------------
--- Main (outer guard restarts on any error except stop/interrupt)
-------------------------------------------------------------------
+
+local inCycle = false
 local function run()
-  local green  = getComponent(CFG.greenInterfaceAddress,   "green interface")
-  local purple = getComponent(CFG.purpleInterfaceAddress,  "purple interface")
-  local xpOut  = getComponent(CFG.outputTransposerAddress, "output transposer")
-  local xpClr  = getComponent(CFG.clearTransposerAddress,  "clear transposer")
-  fillDatabase()
+  local green = bind(cfg.greenInterfaceAddress, "Green interface", {"getItemsInNetwork", "getFluidsInNetwork", "setInterfaceConfiguration"})
+  local purple = bind(cfg.purpleInterfaceAddress, "Purple interface", {"setFluidInterfaceConfiguration"})
+  local clear = bind(cfg.clearTransposerAddress, "Green transposer", {"getInventorySize", "getStackInSlot", "transferItem"})
+  local output = bind(cfg.outputTransposerAddress, "Purple transposer", {"getFluidInTank", "transferFluid"})
   log("Magmatter feeder started (Q to quit)")
- 
   while true do
-    local ok, err = pcall(cycle, green, purple, xpOut, xpClr)
-    if not ok then
-      if isInterrupt(err) then error(err, 0) end
-      log("[error]", tostring(err))
-      wait(CFG.retrySeconds)
-    else
-      wait(CFG.idleSeconds)
+    local cycle = stage("detect dust and clues", function() return readCycle(green) end)
+    if not cycle then wait(cfg.retrySeconds) goto continue end
+    log(string.format("[cycle] %s -> %d mB %s", dustKey(cycle.dust), cycle.amount, cycle.plasma))
+    inCycle = true
+    if not stage("remove detected dust", function(deadline) return clearGreen(green, clear, cycle.dust, deadline) end) then
+      inCycle = false; goto continue
     end
+    if not stage("select and deliver plasma", function(deadline) return feed(purple, output, cycle, deadline) end) then
+      inCycle = false; goto continue
+    end
+    inCycle = false
+    log("[done] plasma delivered")
+    wait(cfg.idleSeconds)
+    ::continue::
   end
 end
- 
-while true do
-  local ok, err = pcall(run)
-  if not ok then
-    if isInterrupt(err) then log("Stopped by user.") return end
-    log("[restart]", tostring(err))
-    local ok2, err2 = pcall(wait, CFG.retrySeconds)
-    if not ok2 and isInterrupt(err2) then log("Stopped by user.") return end
-  end
-end
- 
+
+local ok, err = pcall(run)
+if not ok and not interrupted(err) then log("[error] " .. tostring(err)) end
+if inCycle then log("[paused] reconcile Green, Purple and Blue before restarting; cycle not replayed") end
