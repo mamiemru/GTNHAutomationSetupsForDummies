@@ -20,7 +20,7 @@ The Green interface buffers just the captured dust in item slot 1. The transpose
 
 Run `lua start.lua` from the directory containing the config. It updates `main.lua` from the repository `main` branch before starting; `config.lua` is never overwritten. Use `lua main.lua` only for an offline/manual start. If interrupted after cleanup starts, inspect Green, Purple and Blue before restarting. The script does not replay a transfer with an unknown result. Not tested in-game.
 
-Start it from `/home/gorge/magmatter`, not `/home`: `cd /home/gorge/magmatter` then `lua start.lua`.
+Start it from the directory where these files were installed, for example: `cd /home/magmatter` then `lua start.lua`. The directory does not need to be under `/home/gorge`.
 
 The current cycle is persisted in `magmatter.state`: selected dust, selected plasma, remaining amount and the `clear`/`feed` step survive a computer restart or a stage timeout. The manager keeps that state in memory too, so it waits for the selected plasma to return instead of starting a new dust cycle. Delete that file only after manually reconciling Green, Purple and Blue.
 

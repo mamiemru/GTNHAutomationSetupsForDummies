@@ -1,0 +1,33 @@
+-- Local OpenComputers bootstrap. This folder can be installed anywhere.
+local component = require("component")
+local filesystem = require("filesystem")
+local folder, program, mode = ...
+assert(folder and program, "Usage: lua start.lua [--check]")
+
+local function download(url)
+  if not component.isAvailable("internet") then return nil, "internet component unavailable" end
+  local response, reason = component.internet.request(url)
+  if not response then return nil, reason or "request failed" end
+  local chunks = {}
+  for chunk in response do chunks[#chunks + 1] = chunk end
+  return table.concat(chunks)
+end
+
+local url = "https://raw.githubusercontent.com/mamiemru/GTNHAutomationSetupsForDummies/main/gorge/"
+  .. folder .. "/" .. program
+local content, reason = download(url)
+if content then
+  local temporary = program .. ".update"
+  local file = assert(io.open(temporary, "w"), "cannot write " .. temporary)
+  file:write(content)
+  file:close()
+  filesystem.remove(program)
+  local ok, renameReason = filesystem.rename(temporary, program)
+  if not ok then filesystem.remove(temporary); error(renameReason) end
+  print("[update] updated " .. program)
+else
+  print("[update] offline: " .. tostring(reason))
+end
+
+local ok, failure = pcall(assert(loadfile(program)), mode)
+if not ok then print("[update] program failed: " .. tostring(failure)) end

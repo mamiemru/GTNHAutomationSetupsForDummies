@@ -10,10 +10,10 @@ One OpenComputers PC, two adapters with full-block ME Dual Interfaces, and one O
 
 The replenishers must pull from the mainnet independently. Give each configured material a route into the monitored stock, matching its exact identity and target. The two AE networks stay separate even though their adapters share the OC cable.
 
-Set the three addresses and side in `config.lua`. With `main.lua`, `config.lua` and `README.md` under `/home/qgp-stock` in OpenOS, run:
+Set the three addresses and side in `config.lua`. Keep `start.lua`, `bootstrap.lua`, `main.lua` and `config.lua` in the same OpenOS directory, then run:
 
 ```sh
-cd /home/qgp-stock
+cd /home/manager
 lua start.lua --check
 lua start.lua
 ```
