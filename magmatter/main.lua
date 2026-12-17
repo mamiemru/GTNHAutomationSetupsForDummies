@@ -132,9 +132,11 @@ end
 
 local function findDatabaseSlot(database, dust, deadline)
   for slot = 16, 78 do
-    local stack = retry("read Database slot " .. slot, function()
-      return database.get(slot)
+    local result = retry("read Database slot " .. slot, function()
+      -- An empty Database slot returns nil; wrap it so retry does not treat it as a failure.
+      return {stack = database.get(slot)}
     end, deadline)
+    local stack = result.stack
     if stack and stack.name == dust.name and stack.damage == dust.damage and not stack.hasTag then
       return slot
     end
