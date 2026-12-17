@@ -1,6 +1,7 @@
 -- OpenComputers bootstrap: update code from the repository main branch, then run it.
 local component = require("component")
 local computer = require("computer")
+local filesystem = require("filesystem")
 
 local folder, program, mode = ...
 assert(folder and program, "Usage: lua ../bootstrap.lua <folder> <program>")
@@ -35,10 +36,10 @@ local function updateFile(path)
   end
   file:write(content)
   file:close()
-  os.remove(path)
-  local ok, renameReason = os.rename(temporary, path)
+  filesystem.remove(path)
+  local ok, renameReason = filesystem.rename(temporary, path)
   if not ok then
-    os.remove(temporary)
+    filesystem.remove(temporary)
     log("cannot install " .. path .. ": " .. tostring(renameReason))
     return false
   end

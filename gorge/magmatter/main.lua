@@ -2,6 +2,7 @@
 local component = require("component")
 local computer = require("computer")
 local event = require("event")
+local filesystem = require("filesystem")
 local cfg = assert(loadfile("./config.lua"))()
 local STOP = {}
 local TIMEOUT = {}
@@ -24,8 +25,9 @@ local function saveState(state)
   file:write("plasma=" .. state.plasma .. "\n")
   file:write("remaining=" .. tostring(state.remaining) .. "\n")
   file:close()
-  os.remove(stateFile)
-  assert(os.rename(stateFile .. ".tmp", stateFile), "cannot replace " .. stateFile)
+  filesystem.remove(stateFile)
+  local ok, reason = filesystem.rename(stateFile .. ".tmp", stateFile)
+  assert(ok, "cannot replace " .. stateFile .. ": " .. tostring(reason))
 end
 
 local function loadState()
@@ -51,7 +53,7 @@ local function loadState()
 end
 
 local function clearState()
-  os.remove(stateFile)
+  filesystem.remove(stateFile)
 end
 
 local function wait(seconds)
