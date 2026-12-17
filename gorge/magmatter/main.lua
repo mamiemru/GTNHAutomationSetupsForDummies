@@ -122,12 +122,21 @@ for name, material in pairs({CelestialTungsten = "Celestial Tungsten", Chromatic
 end
 -- Draconium is supplied by Draconic Evolution in this setup, not by the GT dust item.
 dusts["DraconicEvolution:draconiumDust@0"] = "Draconium"
+dusts["DraconicEvolution:draconium_dust@0"] = "Draconium"
 dusts["draconicEvolution:draconium_dust@0"] = "Draconium"
 for id, material in pairs(cfg.dustOverrides or {}) do dusts[id] = material end
+local dustLabels = {}
+for material in pairs(cfg.plasmas) do
+  dustLabels[material .. " Dust"] = material
+  dustLabels["Pile of " .. material .. " Dust"] = material
+end
 
 local ignored = {}
 for _, label in ipairs(cfg.ignoreItems or {}) do ignored[label] = true end
 local function dustKey(stack) return stack.name .. "@" .. stack.damage end
+local function dustMaterial(stack)
+  return dusts[dustKey(stack)] or dustLabels[stack.label]
+end
 
 local function readCycle(green)
   local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
@@ -136,9 +145,11 @@ local function readCycle(green)
     local dust, plasma
     for _, item in ipairs(items) do
       if item.size > 0 and not ignored[item.label] then
-        local material = dusts[dustKey(item)]
+        local material = dustMaterial(item)
         local entry = material and cfg.plasmas[material]
-        if not entry or item.hasTag then error("unexpected Green item: " .. dustKey(item), 0) end
+        if not entry or item.hasTag then
+          error("unexpected Green item: " .. dustKey(item) .. " (" .. tostring(item.label) .. ")", 0)
+        end
         if dust or item.size ~= 1 then error("expected exactly one Magmatter dust in Green", 0) end
         dust, plasma = item, entry.fluid
       end
