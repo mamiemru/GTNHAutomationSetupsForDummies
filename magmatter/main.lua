@@ -82,8 +82,8 @@ for name, material in pairs({CelestialTungsten = "Celestial Tungsten", Chromatic
   dusts["miscutils:itemDust" .. name .. "@0"] = material
 end
 -- Draconium is supplied by Draconic Evolution in this setup, not by the GT dust item.
-dusts["DraconicEvolution:draconium_dust@0"] = "Draconium"
-dusts["draconicevolution:draconium_dust@0"] = "Draconium"
+dusts["DraconicEvolution:draconiumDust@0"] = "Draconium"
+dusts["draconicEvolution:draconium_dust@0"] = "Draconium"
 for id, material in pairs(cfg.dustOverrides or {}) do dusts[id] = material end
 
 local ignored = {}
