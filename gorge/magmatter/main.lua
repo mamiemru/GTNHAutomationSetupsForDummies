@@ -15,6 +15,45 @@ local function log(message)
   end)
 end
 
+local stateFile = cfg.stateFile or "magmatter.state"
+local function saveState(state)
+  local file = assert(io.open(stateFile .. ".tmp", "w"))
+  file:write("stage=" .. state.stage .. "\n")
+  file:write("name=" .. state.dust.name .. "\n")
+  file:write("damage=" .. tostring(state.dust.damage) .. "\n")
+  file:write("plasma=" .. state.plasma .. "\n")
+  file:write("remaining=" .. tostring(state.remaining) .. "\n")
+  file:close()
+  os.remove(stateFile)
+  assert(os.rename(stateFile .. ".tmp", stateFile))
+end
+
+local function loadState()
+  local file = io.open(stateFile, "r")
+  if not file then return nil end
+  local values = {}
+  for line in file:lines() do
+    local key, value = line:match("^([%w_]+)=(.*)$")
+    if key then values[key] = value end
+  end
+  file:close()
+  if (values.stage ~= "clear" and values.stage ~= "feed") or not values.name
+    or not values.plasma or not tonumber(values.damage) or not tonumber(values.remaining) then
+    log("[error] invalid saved Magmatter state; ignoring it")
+    return nil
+  end
+  return {
+    stage = values.stage,
+    dust = {name = values.name, damage = tonumber(values.damage)},
+    plasma = values.plasma,
+    remaining = tonumber(values.remaining),
+  }
+end
+
+local function clearState()
+  os.remove(stateFile)
+end
+
 local function wait(seconds)
   local deadline = computer.uptime() + seconds
   while computer.uptime() < deadline do
@@ -83,12 +122,21 @@ for name, material in pairs({CelestialTungsten = "Celestial Tungsten", Chromatic
 end
 -- Draconium is supplied by Draconic Evolution in this setup, not by the GT dust item.
 dusts["DraconicEvolution:draconiumDust@0"] = "Draconium"
+dusts["DraconicEvolution:draconium_dust@0"] = "Draconium"
 dusts["draconicEvolution:draconium_dust@0"] = "Draconium"
 for id, material in pairs(cfg.dustOverrides or {}) do dusts[id] = material end
+local dustLabels = {}
+for material in pairs(cfg.plasmas) do
+  dustLabels[material .. " Dust"] = material
+  dustLabels["Pile of " .. material .. " Dust"] = material
+end
 
 local ignored = {}
 for _, label in ipairs(cfg.ignoreItems or {}) do ignored[label] = true end
 local function dustKey(stack) return stack.name .. "@" .. stack.damage end
+local function dustMaterial(stack)
+  return dusts[dustKey(stack)] or dustLabels[stack.label]
+end
 
 local function readCycle(green)
   local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
@@ -97,9 +145,11 @@ local function readCycle(green)
     local dust, plasma
     for _, item in ipairs(items) do
       if item.size > 0 and not ignored[item.label] then
-        local material = dusts[dustKey(item)]
+        local material = dustMaterial(item)
         local entry = material and cfg.plasmas[material]
-        if not entry or item.hasTag then error("unexpected Green item: " .. dustKey(item), 0) end
+        if not entry or item.hasTag then
+          error("unexpected Green item: " .. dustKey(item) .. " (" .. tostring(item.label) .. ")", 0)
+        end
         if dust or item.size ~= 1 then error("expected exactly one Magmatter dust in Green", 0) end
         dust, plasma = item, entry.fluid
       end
@@ -143,7 +193,8 @@ local function findDatabaseSlot(database, dust, deadline)
   end
 end
 
-local function clearGreen(green, xp, database, dust, deadline)
+local function clearGreen(green, xp, database, state, deadline)
+  local dust = state.dust
   local dbSlot = findDatabaseSlot(database, dust, deadline)
   if not dbSlot then
     retry("store " .. dustKey(dust) .. " in Database", function()
@@ -172,6 +223,8 @@ local function clearGreen(green, xp, database, dust, deadline)
     local n, err = xp.transferItem(cfg.greenSide, cfg.trashSide, 1, slot)
     local moved, reason = movedCount(n, err, 1)
     if moved then
+      state.stage = "feed"
+      saveState(state)
       retry("clear Green item filter", function() return green.setInterfaceConfiguration(1) end, deadline)
       return true
     end
@@ -180,22 +233,25 @@ local function clearGreen(green, xp, database, dust, deadline)
   end
 end
 
-local function feed(purple, xp, cycle, deadline)
+local function feed(purple, xp, state, deadline)
   local slot = cfg.interfaceConfigSlot or 1
-  retry("select " .. cycle.plasma, function()
-    return purple.setFluidInterfaceConfiguration(slot, {name = cycle.plasma, amount = 1, size = 1})
+  retry("select " .. state.plasma, function()
+    return purple.setFluidInterfaceConfiguration(slot, {name = state.plasma, amount = 1, size = 1})
   end, deadline)
-  local remaining = cycle.amount
+  local remaining = state.remaining
   while remaining > 0 do
     local tank = retry("read Purple export tank", function() return xp.getFluidInTank(cfg.purpleSide, slot) end, deadline)
-    if tank.name == cycle.plasma and tank.amount > 0 then
+    if tank.name == state.plasma and tank.amount > 0 then
       local count = math.min(remaining, tank.amount, cfg.chunk)
       local moved, reason = xp.transferFluid(cfg.purpleSide, cfg.blueSide, count, slot - 1)
       moved, reason = movedCount(moved, reason, count)
-      if moved then remaining = remaining - moved
+      if moved then
+        remaining = remaining - moved
+        state.remaining = remaining
+        saveState(state)
       else log("[wait] Purple -> Blue: " .. reason); wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime()))) end
     else
-      log("[wait] Purple tank needs " .. cycle.plasma .. "; currently " .. tostring(tank.name or "empty"))
+      log("[wait] Purple tank needs " .. state.plasma .. "; currently " .. tostring(tank.name or "empty"))
       wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime())))
     end
   end
@@ -210,18 +266,29 @@ local function run()
   local clear = bind(cfg.clearTransposerAddress, "Green transposer", {"getInventorySize", "getStackInSlot", "transferItem"})
   local output = bind(cfg.outputTransposerAddress, "Purple transposer", {"getFluidInTank", "transferFluid"})
   local database = bindDatabase()
+  local state = loadState()
+  if state then log("[resume] " .. state.stage .. " " .. dustKey(state.dust) .. " -> " .. state.plasma) end
   log("Magmatter feeder started (Q to quit)")
   while true do
-    local cycle = stage("detect dust and clues", function() return readCycle(green) end)
+    local cycle = state or stage("detect dust and clues", function() return readCycle(green) end)
     if not cycle then wait(cfg.retrySeconds) goto continue end
-    log(string.format("[cycle] %s -> %d mB %s", dustKey(cycle.dust), cycle.amount, cycle.plasma))
+    if not state then
+      state = {stage = "clear", dust = cycle.dust, plasma = cycle.plasma, remaining = cycle.amount}
+      saveState(state)
+    end
+    log(string.format("[cycle] %s -> %d mB %s", dustKey(state.dust), state.remaining, state.plasma))
     inCycle = true
-    if not stage("remove detected dust", function(deadline) return clearGreen(green, clear, database, cycle.dust, deadline) end) then
+    if state.stage == "clear" and not stage("remove detected dust", function(deadline)
+      return clearGreen(green, clear, database, state, deadline)
+    end) then
       inCycle = false; goto continue
     end
-    if not stage("select and deliver plasma", function(deadline) return feed(purple, output, cycle, deadline) end) then
+    if state.stage == "clear" then state.stage = "feed"; saveState(state) end
+    if not stage("select and deliver plasma", function(deadline) return feed(purple, output, state, deadline) end) then
       inCycle = false; goto continue
     end
+    clearState()
+    state = nil
     inCycle = false
     log("[done] plasma delivered")
     wait(cfg.idleSeconds)

@@ -16,9 +16,11 @@ pas les resources. Le miens il préfèrera attendre et toutes les 5 secondes re 
 
 The Green interface buffers just the captured dust in item slot 1. The transposer trashes one matching item, then the script clears that filter. Space and Time are still routed by the AE setup, not trashed or used as a condition for Green to be considered empty. Both clues must be visible to OC together before it starts a cycle. Keep the Green cleanup interface dedicated to the script and clear old filters before the first run.
 
-`plasma.neutronium` and `plasma.cosmicneutronium` are different fluids. The script selects the dust by registry name and metadata, not display name. Six-Phased Copper exists but is not in the [Magmatter draw pool for this GT5 version](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java#L714-L733).
+`plasma.neutronium` and `plasma.cosmicneutronium` are different fluids. The script selects dusts by exact registry/metadata first, then exact known labels as a fallback for mod-specific outputs such as Draconic Evolution dust. Six-Phased Copper is accepted by the controller but is not in the [Magmatter draw map for this GT5 version](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java#L714-L733).
 
 Run `lua main.lua` from the directory containing the config. If interrupted after cleanup starts, inspect Green, Purple and Blue before restarting. The script does not replay a transfer with an unknown result. Not tested in-game.
+
+The current cycle is persisted in `magmatter.state`: selected dust, selected plasma, remaining amount and the `clear`/`feed` step survive a computer restart or a stage timeout. The manager keeps that state in memory too, so it waits for the selected plasma to return instead of starting a new dust cycle. Delete that file only after manually reconciling Green, Purple and Blue.
 
 Each cycle is strict: the next step cannot start until the previous one returns success. `stageTimeoutSeconds` (120 by default) limits detection, dust removal, plasma selection and plasma delivery. On timeout or step failure, the current cycle is abandoned and the program returns to dust detection. If the dust is still present, it is detected again; if it was already moved, the program waits for the next dust instead of replaying the cycle.
 
