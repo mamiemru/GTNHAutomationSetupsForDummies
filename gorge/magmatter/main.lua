@@ -17,7 +17,7 @@ end
 
 local stateFile = cfg.stateFile or "magmatter.state"
 local function saveState(state)
-  local file = assert(io.open(stateFile .. ".tmp", "w"))
+  local file = assert(io.open(stateFile .. ".tmp", "w"), "cannot write " .. stateFile)
   file:write("stage=" .. state.stage .. "\n")
   file:write("name=" .. state.dust.name .. "\n")
   file:write("damage=" .. tostring(state.dust.damage) .. "\n")
@@ -25,7 +25,7 @@ local function saveState(state)
   file:write("remaining=" .. tostring(state.remaining) .. "\n")
   file:close()
   os.remove(stateFile)
-  assert(os.rename(stateFile .. ".tmp", stateFile))
+  assert(os.rename(stateFile .. ".tmp", stateFile), "cannot replace " .. stateFile)
 end
 
 local function loadState()
@@ -95,16 +95,16 @@ end
 
 local function bind(address, role, required)
   local full = retry(role, function() return component.get(address) end)
-  local methods = assert(component.methods(full))
+  local methods = assert(component.methods(full), role .. " has no method list")
   for _, name in ipairs(required) do
     assert(methods[name] ~= nil, role .. " " .. full .. " is missing " .. name)
   end
-  return assert(component.proxy(full))
+  return assert(component.proxy(full), role .. " proxy unavailable")
 end
 
 local function bindDatabase()
   local full = cfg.databaseAddress and component.get(cfg.databaseAddress)
-  if full then return assert(component.proxy(full)) end
+  if full then return assert(component.proxy(full), "Database proxy unavailable") end
   assert(component.isAvailable("database"), "Database Upgrade is not available")
   return component.database
 end
@@ -174,9 +174,12 @@ end
 
 -- Only retry a confirmed zero move. A thrown call could already have moved material.
 local function movedCount(moved, reason, limit)
-  if moved == nil and reason == "not enough energy" then return nil, reason end
-  assert(type(moved) == "number" and moved == math.floor(moved) and moved >= 0 and moved <= limit,
-    "unknown transfer result: " .. tostring(reason or moved))
+  -- Some transposer builds return (boolean, number) while others return (number, reason).
+  if type(moved) == "boolean" and type(reason) == "number" then moved, reason = reason, nil end
+  if moved == nil or moved == false then return nil, tostring(reason or "nothing moved") end
+  if type(moved) ~= "number" or moved ~= math.floor(moved) or moved < 0 or moved > limit then
+    return nil, "unknown transfer result: " .. tostring(reason or moved)
+  end
   return moved > 0 and moved or nil, "nothing moved"
 end
 
