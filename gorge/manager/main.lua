@@ -17,6 +17,7 @@ assert(integer(cfg.interval, 1) and integer(cfg.settleSeconds, 0), "Invalid scan
 assert(integer(cfg.itemBatch, 1) and integer(cfg.fluidBatch, 1), "Invalid craft batch cap")
 assert(integer(cfg.redstoneSide, 0) and cfg.redstoneSide <= 5, "Invalid redstone side")
 local catalogue = {}
+local labelCatalogue = {}
 for _, entry in ipairs(cfg.materials) do
   assert(entry.kind == "item" or entry.kind == "fluid", "Invalid material kind")
   assert(type(entry.name) == "string" and entry.name ~= "", "Invalid material name")
@@ -25,6 +26,10 @@ for _, entry in ipairs(cfg.materials) do
   entry.key = key(entry.kind, entry.name, entry.damage)
   assert(not catalogue[entry.key], "Duplicate target: " .. entry.key)
   catalogue[entry.key] = entry
+  if entry.kind == "item" and entry.label then
+    labelCatalogue[entry.label] = entry
+    labelCatalogue["Pile of " .. entry.label] = entry
+  end
 end
 
 local function bind(address, role, required)
@@ -46,8 +51,15 @@ local function scan(stock)
       local amount = kind == "item" and row.size or row.amount
       assert(integer(amount, 0), "Invalid stock amount for " .. row.name)
       local id = key(kind, row.name, row.damage)
-      if catalogue[id] and (kind ~= "item" or not row.hasTag) then
-        counts[id] = (counts[id] or 0) + amount
+      local entry = catalogue[id]
+      local countedId = id
+      if not entry and kind == "item" and row.label then
+        entry = labelCatalogue[row.label]
+        countedId = entry and entry.key
+        if entry and row.label:sub(1, 8) == "Pile of " then amount = amount * 9 end
+      end
+      if entry and (kind ~= "item" or not row.hasTag) then
+        counts[countedId] = (counts[countedId] or 0) + amount
       end
     end
   end
