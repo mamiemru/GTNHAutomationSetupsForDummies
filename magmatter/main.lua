@@ -63,6 +63,13 @@ local function bind(address, role, required)
   return assert(component.proxy(full))
 end
 
+local function bindDatabase()
+  local full = cfg.databaseAddress and component.get(cfg.databaseAddress)
+  if full then return assert(component.proxy(full)) end
+  assert(component.isAvailable("database"), "Database Upgrade is not available")
+  return component.database
+end
+
 -- Normal dust registry + metadata, not localized labels or partial matches.
 local dusts = {}
 for damage, material in pairs({
@@ -74,6 +81,9 @@ for name, material in pairs({CelestialTungsten = "Celestial Tungsten", Chromatic
   Dragonblood = "Dragonblood", Hypogen = "Hypogen", Rhugnor = "Rhugnor"}) do
   dusts["miscutils:itemDust" .. name .. "@0"] = material
 end
+-- Draconium is supplied by Draconic Evolution in this setup, not by the GT dust item.
+dusts["DraconicEvolution:draconium_dust@0"] = "Draconium"
+dusts["draconicevolution:draconium_dust@0"] = "Draconium"
 for id, material in pairs(cfg.dustOverrides or {}) do dusts[id] = material end
 
 local ignored = {}
@@ -120,9 +130,29 @@ local function movedCount(moved, reason, limit)
   return moved > 0 and moved or nil, "nothing moved"
 end
 
-local function clearGreen(green, xp, dust, deadline)
+local function findDatabaseSlot(database, dust, deadline)
+  for slot = 16, 78 do
+    local stack = retry("read Database slot " .. slot, function()
+      return database.get(slot)
+    end, deadline)
+    if stack and stack.name == dust.name and stack.damage == dust.damage and not stack.hasTag then
+      return slot
+    end
+  end
+end
+
+local function clearGreen(green, xp, database, dust, deadline)
+  local dbSlot = findDatabaseSlot(database, dust, deadline)
+  if not dbSlot then
+    retry("store " .. dustKey(dust) .. " in Database", function()
+      return green.store({name = dust.name, damage = dust.damage}, database.address, 16, 63)
+    end, deadline)
+    dbSlot = retry("find " .. dustKey(dust) .. " in Database", function()
+      return findDatabaseSlot(database, dust, deadline)
+    end, deadline)
+  end
   retry("configure Green dust filter for " .. dustKey(dust), function()
-    return green.setInterfaceConfiguration(1, {name = dust.name, damage = dust.damage, size = 1})
+    return green.setInterfaceConfiguration(1, database.address, dbSlot, 1)
   end, deadline)
   while true do
     local slot = retry("find " .. dustKey(dust) .. " in Green interface", function()
@@ -177,13 +207,14 @@ local function run()
   local purple = bind(cfg.purpleInterfaceAddress, "Purple interface", {"setFluidInterfaceConfiguration"})
   local clear = bind(cfg.clearTransposerAddress, "Green transposer", {"getInventorySize", "getStackInSlot", "transferItem"})
   local output = bind(cfg.outputTransposerAddress, "Purple transposer", {"getFluidInTank", "transferFluid"})
+  local database = bindDatabase()
   log("Magmatter feeder started (Q to quit)")
   while true do
     local cycle = stage("detect dust and clues", function() return readCycle(green) end)
     if not cycle then wait(cfg.retrySeconds) goto continue end
     log(string.format("[cycle] %s -> %d mB %s", dustKey(cycle.dust), cycle.amount, cycle.plasma))
     inCycle = true
-    if not stage("remove detected dust", function(deadline) return clearGreen(green, clear, cycle.dust, deadline) end) then
+    if not stage("remove detected dust", function(deadline) return clearGreen(green, clear, database, cycle.dust, deadline) end) then
       inCycle = false; goto continue
     end
     if not stage("select and deliver plasma", function(deadline) return feed(purple, output, cycle, deadline) end) then
