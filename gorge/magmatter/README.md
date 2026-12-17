@@ -18,7 +18,7 @@ The Green interface buffers just the captured dust in item slot 1. The transpose
 
 `plasma.neutronium` and `plasma.cosmicneutronium` are different fluids. The script selects dusts by exact registry/metadata first, then exact known labels as a fallback for mod-specific outputs such as Draconic Evolution dust. Six-Phased Copper is accepted by the controller but is not in the [Magmatter draw map for this GT5 version](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/tectech/loader/recipe/Godforge.java#L714-L733).
 
-Run `lua main.lua` from the directory containing the config. If interrupted after cleanup starts, inspect Green, Purple and Blue before restarting. The script does not replay a transfer with an unknown result. Not tested in-game.
+Run `lua start.lua` from the directory containing the config. It updates `main.lua` from the repository `main` branch before starting; `config.lua` is never overwritten. Use `lua main.lua` only for an offline/manual start. If interrupted after cleanup starts, inspect Green, Purple and Blue before restarting. The script does not replay a transfer with an unknown result. Not tested in-game.
 
 The current cycle is persisted in `magmatter.state`: selected dust, selected plasma, remaining amount and the `clear`/`feed` step survive a computer restart or a stage timeout. The manager keeps that state in memory too, so it waits for the selected plasma to return instead of starting a new dust cycle. Delete that file only after manually reconciling Green, Purple and Blue.
 
