@@ -25,9 +25,15 @@ local function saveState(state)
   file:write("plasma=" .. state.plasma .. "\n")
   file:write("remaining=" .. tostring(state.remaining) .. "\n")
   file:close()
-  filesystem.remove(stateFile)
-  local ok, reason = filesystem.rename(stateFile .. ".tmp", stateFile)
-  assert(ok, "cannot replace " .. stateFile .. ": " .. tostring(reason))
+  local temporary = stateFile .. ".tmp"
+  local source = io.open(temporary, "r")
+  assert(source, "cannot read temporary state " .. temporary)
+  local saved = source:read("*a")
+  source:close()
+  local target = assert(io.open(stateFile, "w"), "cannot write " .. stateFile)
+  target:write(saved)
+  target:close()
+  filesystem.remove(temporary)
 end
 
 local function loadState()

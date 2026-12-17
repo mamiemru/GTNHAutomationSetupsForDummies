@@ -21,9 +21,13 @@ if content then
   local file = assert(io.open(temporary, "w"), "cannot write " .. temporary)
   file:write(content)
   file:close()
-  filesystem.remove(program)
-  local ok, renameReason = filesystem.rename(temporary, program)
-  if not ok then filesystem.remove(temporary); error(renameReason) end
+  local source = assert(io.open(temporary, "r"), "cannot read " .. temporary)
+  local updated = source:read("*a")
+  source:close()
+  local target = assert(io.open(program, "w"), "cannot write " .. program)
+  target:write(updated)
+  target:close()
+  filesystem.remove(temporary)
   print("[update] updated " .. program)
 else
   print("[update] offline: " .. tostring(reason))
