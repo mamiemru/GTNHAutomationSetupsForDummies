@@ -20,7 +20,7 @@ The Green interface buffers just the captured dust in item slot 1. The transpose
 
 Run `lua main.lua` from the directory containing the config. If interrupted after cleanup starts, inspect Green, Purple and Blue before restarting. The script does not replay a transfer with an unknown result. Not tested in-game.
 
-The current cycle is persisted in `magmatter.state`: selected dust, selected plasma, remaining amount and the `clear`/`feed` step survive a computer restart. Delete that file only after manually reconciling Green, Purple and Blue.
+The current cycle is persisted in `magmatter.state`: selected dust, selected plasma, remaining amount and the `clear`/`feed` step survive a computer restart or a stage timeout. The manager keeps that state in memory too, so it waits for the selected plasma to return instead of starting a new dust cycle. Delete that file only after manually reconciling Green, Purple and Blue.
 
 Each cycle is strict: the next step cannot start until the previous one returns success. `stageTimeoutSeconds` (120 by default) limits detection, dust removal, plasma selection and plasma delivery. On timeout or step failure, the current cycle is abandoned and the program returns to dust detection. If the dust is still present, it is detected again; if it was already moved, the program waits for the next dust instead of replaying the cycle.
 

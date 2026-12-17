@@ -266,12 +266,10 @@ local function run()
   local clear = bind(cfg.clearTransposerAddress, "Green transposer", {"getInventorySize", "getStackInSlot", "transferItem"})
   local output = bind(cfg.outputTransposerAddress, "Purple transposer", {"getFluidInTank", "transferFluid"})
   local database = bindDatabase()
-  local saved = loadState()
-  if saved then log("[resume] " .. saved.stage .. " " .. dustKey(saved.dust) .. " -> " .. saved.plasma) end
+  local state = loadState()
+  if state then log("[resume] " .. state.stage .. " " .. dustKey(state.dust) .. " -> " .. state.plasma) end
   log("Magmatter feeder started (Q to quit)")
   while true do
-    local state = saved
-    saved = nil
     local cycle = state or stage("detect dust and clues", function() return readCycle(green) end)
     if not cycle then wait(cfg.retrySeconds) goto continue end
     if not state then
@@ -290,6 +288,7 @@ local function run()
       inCycle = false; goto continue
     end
     clearState()
+    state = nil
     inCycle = false
     log("[done] plasma delivered")
     wait(cfg.idleSeconds)
