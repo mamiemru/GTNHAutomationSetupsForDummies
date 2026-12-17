@@ -18,6 +18,20 @@ assert(integer(cfg.itemBatch, 1) and integer(cfg.fluidBatch, 1), "Invalid craft 
 assert(integer(cfg.redstoneSide, 0) and cfg.redstoneSide <= 5, "Invalid redstone side")
 local catalogue = {}
 local labelCatalogue = {}
+-- This controller is intentionally limited to the QGP dust inputs.
+-- Magmatter, raw fluids and plasma stock are kept in the static config for
+-- the other controllers but are not managed here.
+local magmatterDusts = {
+  ["gregtech:gt.metaitem.01@2976"] = true, ["gregtech:gt.metaitem.01@2395"] = true,
+  ["gregtech:gt.metaitem.01@2982"] = true, ["gregtech:gt.metaitem.01@2975"] = true,
+  ["DraconicEvolution:draconium_dust@0"] = true, ["gregtech:gt.metaitem.01@2984"] = true,
+  ["gregtech:gt.metaitem.01@2978"] = true, ["gregtech:gt.metaitem.01@2397"] = true,
+  ["gregtech:gt.metaitem.01@2129"] = true, ["gregtech:gt.metaitem.01@2329"] = true,
+  ["miscutils:itemDustCelestialTungsten@0"] = true,
+  ["miscutils:itemDustChromaticGlass@0"] = true, ["miscutils:itemDustDragonblood@0"] = true,
+  ["miscutils:itemDustHypogen@0"] = true, ["miscutils:itemDustRhugnor@0"] = true,
+  ["gregtech:gt.metaitem.01@147"] = true,
+}
 -- Canonical dust -> plasma correspondence kept in the executable as a fallback
 -- when an older local config.lua has no human labels yet.
 local knownDusts = {
@@ -116,11 +130,13 @@ for _, entry in ipairs(cfg.materials) do
   entry.key = key(entry.kind, entry.name, entry.damage)
   local known = entry.kind == "item" and knownDusts[entry.key]
   if known then entry.label = entry.label or known[1]; entry.plasma = known[2] end
-  assert(not catalogue[entry.key], "Duplicate target: " .. entry.key)
-  catalogue[entry.key] = entry
-  if entry.kind == "item" and entry.label then
-    labelCatalogue[entry.label] = entry
-    labelCatalogue["Pile of " .. entry.label] = entry
+  if entry.kind == "item" and not magmatterDusts[entry.key] then
+    assert(not catalogue[entry.key], "Duplicate target: " .. entry.key)
+    catalogue[entry.key] = entry
+    if entry.label then
+      labelCatalogue[entry.label] = entry
+      labelCatalogue["Pile of " .. entry.label] = entry
+    end
   end
 end
 
@@ -164,7 +180,8 @@ local function selectLowest(counts)
   local selected, present
   for _, entry in ipairs(cfg.materials) do
     local amount = counts[entry.key] or 0
-    if amount < entry.target and (not selected or amount * selected.target < present * entry.target) then
+    if catalogue[entry.key] and amount < entry.target
+      and (not selected or amount * selected.target < present * entry.target) then
       selected, present = entry, amount
     end
   end
