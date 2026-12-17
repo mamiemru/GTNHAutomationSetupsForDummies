@@ -14,11 +14,11 @@ Set the three addresses and side in `config.lua`. With `main.lua`, `config.lua` 
 
 ```sh
 cd /home/qgp-stock
-lua main.lua --check
-lua main.lua
+lua start.lua --check
+lua start.lua
 ```
 
-`--check` reads the stock, shows the lowest entry and checks its pattern without submitting a job or writing redstone. Press Q to stop the running program. Before restarting, check for any previous request still running on a mainnet CPU; job tracking is in memory only. Use one controller per monitored inventory.
+`--check` reads the stock, shows the lowest entry and checks its pattern without submitting a job or writing redstone. Pass `--check` through the bootstrap when needed. Press Q to stop the running program. Before restarting, check for any previous request still running on a mainnet CPU; job tracking is in memory only. Use one controller per monitored inventory.
 
 Every 20 seconds the script checks the current job or reads the stock and picks the lowest `current / target`. An absent catalogue entry counts as zero after a successful scan. Ties follow catalogue order. The request is capped at 10,000 items or 100,000 mB per craft by default; AE may round up to whole pattern batches. It does not read or count mainnet stock, so it can request material already present there if the replenishers have not pulled it yet.
 
