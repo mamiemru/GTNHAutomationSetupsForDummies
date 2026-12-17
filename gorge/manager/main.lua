@@ -68,16 +68,25 @@ local function selectLowest(counts)
 end
 
 local function findCraft(main, entry)
-  local filter = {name = entry.name}
-  if entry.kind == "item" then filter.damage = entry.damage end
-  local recipes = main.getCraftables(filter)
-  assert(type(recipes) == "table", "Cannot read mainnet craftables")
-  for _, recipe in ipairs(recipes) do
-    if type(recipe) == "table" or type(recipe) == "userdata" then
-      local ok, stack = pcall(recipe.getStack)
-      if ok and type(stack) == "table" and stack.name == entry.name then
-        if entry.kind == "item" and stack.damage == entry.damage and not stack.hasTag then return recipe, stack end
-        if entry.kind == "fluid" and type(stack.amount) == "number" and stack.damage == nil then return recipe, stack end
+  local filters = {{name = entry.name}}
+  if entry.kind == "item" then filters[1].damage = entry.damage end
+  if entry.label then filters[#filters + 1] = {label = entry.label} end
+  filters[#filters + 1] = {}
+  for _, filter in ipairs(filters) do
+    local called, recipes = pcall(main.getCraftables, filter)
+    if called and type(recipes) == "table" then
+      for _, recipe in ipairs(recipes) do
+        if type(recipe) == "table" or type(recipe) == "userdata" then
+          local ok, stack = pcall(recipe.getStack)
+          if ok and type(stack) == "table" then
+            local exact = stack.name == entry.name and not stack.hasTag
+              and (entry.kind == "item"
+                and stack.damage == entry.damage
+                or entry.kind == "fluid" and type(stack.amount) == "number" and stack.damage == nil)
+            local labelled = entry.label and stack.label == entry.label
+            if exact or labelled then return recipe, stack end
+          end
+        end
       end
     end
   end
