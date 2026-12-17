@@ -21,6 +21,16 @@ local common, expensive = 1000000, 100000
 local gtDust = "gregtech:gt.metaitem.01"
 local bwDust = "bartworks:gt.bwMetaGenerateddust"
 local plasmas = {}
+local labels = {
+  meteoriciron = "Meteoric Iron", uranium235 = "Uranium 235", uranium = "Uranium 238",
+  thorium232 = "Thorium 232", draconiumawakened = "Awakened Draconium",
+  cosmicneutronium = "Cosmic Neutronium", celestialtungsten = "Celestial Tungsten",
+  chromaticglass = "Chromatic Glass", dragonblood = "Dragonblood",
+  flerovium_gt5u = "Flerovium", sixphasedcopper = "Six-Phased Copper",
+}
+local function materialLabel(material)
+  return labels[material] or material:gsub("^%l", string.upper)
+end
 
 local function fluid(name, target)
   return { kind = "fluid", name = name, target = target }
@@ -29,13 +39,20 @@ end
 local function dust(material, damage, target, plasmaTarget, registry)
   config.materials[#config.materials + 1] = {
     kind = "item", name = registry or gtDust, damage = damage, target = target,
+    label = materialLabel(material) .. " Dust",
   }
-  plasmas[#plasmas + 1] = fluid("plasma." .. material, plasmaTarget)
+  local plasma = fluid("plasma." .. material, plasmaTarget)
+  plasma.label = materialLabel(material) .. " Plasma"
+  plasmas[#plasmas + 1] = plasma
 end
 
 local function rawFluid(name, target, plasmaTarget)
-  config.materials[#config.materials + 1] = fluid(name, target)
-  plasmas[#plasmas + 1] = fluid("plasma." .. name, plasmaTarget)
+  local input = fluid(name, target)
+  input.label = materialLabel(name)
+  config.materials[#config.materials + 1] = input
+  local plasma = fluid("plasma." .. name, plasmaTarget)
+  plasma.label = materialLabel(name) .. " Plasma"
+  plasmas[#plasmas + 1] = plasma
 end
 
 -- QGP dusts from the published qgp/config.lua map. No molten alternatives.
@@ -146,7 +163,11 @@ for _, plasma in ipairs(plasmas) do
 end
 
 -- Magmatter's Space and Time inputs. Edit the final argument to change the mB target.
-config.materials[#config.materials + 1] = fluid("spatialfluid", expensive)
-config.materials[#config.materials + 1] = fluid("temporalfluid", expensive)
+local space = fluid("spatialfluid", expensive)
+space.label = "Spatially Enlarged Fluid"
+config.materials[#config.materials + 1] = space
+local time = fluid("temporalfluid", expensive)
+time.label = "Tachyon Rich Temporal Fluid"
+config.materials[#config.materials + 1] = time
 
 return config

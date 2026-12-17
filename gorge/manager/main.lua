@@ -128,7 +128,7 @@ local function tick()
   local entry, present = selectLowest(counts)
   if not entry then return true, "All enabled targets met" end
   local craft, stack = findCraft(main, entry)
-  if not craft then return false, "Missing mainnet pattern: " .. entry.key end
+  if not craft then return false, "Missing mainnet pattern: " .. entryName(entry) .. " [" .. entry.key .. "]" end
   local label = entryName(entry, stack)
   local amount = math.min(entry.target - present, entry.kind == "item" and cfg.itemBatch or cfg.fluidBatch)
   -- A thrown request can still have submitted a job; do not blindly repeat it.
