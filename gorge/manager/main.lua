@@ -17,14 +17,127 @@ assert(integer(cfg.interval, 1) and integer(cfg.settleSeconds, 0), "Invalid scan
 assert(integer(cfg.itemBatch, 1) and integer(cfg.fluidBatch, 1), "Invalid craft batch cap")
 assert(integer(cfg.redstoneSide, 0) and cfg.redstoneSide <= 5, "Invalid redstone side")
 local catalogue = {}
+local labelCatalogue = {}
+-- This controller is intentionally limited to the QGP dust inputs.
+-- Magmatter, raw fluids and plasma stock are kept in the static config for
+-- the other controllers but are not managed here.
+local magmatterDusts = {
+  ["gregtech:gt.metaitem.01@2976"] = true, ["gregtech:gt.metaitem.01@2395"] = true,
+  ["gregtech:gt.metaitem.01@2982"] = true, ["gregtech:gt.metaitem.01@2975"] = true,
+  ["DraconicEvolution:draconium_dust@0"] = true, ["gregtech:gt.metaitem.01@2984"] = true,
+  ["gregtech:gt.metaitem.01@2978"] = true, ["gregtech:gt.metaitem.01@2397"] = true,
+  ["gregtech:gt.metaitem.01@2129"] = true, ["gregtech:gt.metaitem.01@2329"] = true,
+  ["miscutils:itemDustCelestialTungsten@0"] = true,
+  ["miscutils:itemDustChromaticGlass@0"] = true, ["miscutils:itemDustDragonblood@0"] = true,
+  ["miscutils:itemDustHypogen@0"] = true, ["miscutils:itemDustRhugnor@0"] = true,
+  ["gregtech:gt.metaitem.01@147"] = true,
+}
+-- Canonical dust -> plasma correspondence kept in the executable as a fallback
+-- when an older local config.lua has no human labels yet.
+local knownDusts = {
+  ["gregtech:gt.metaitem.01@2019"] = {"Aluminium Dust", "plasma.aluminium"},
+  ["gregtech:gt.metaitem.01@2103"] = {"Americium Dust", "plasma.americium"},
+  ["gregtech:gt.metaitem.01@2058"] = {"Antimony Dust", "plasma.antimony"},
+  ["gregtech:gt.metaitem.01@2382"] = {"Ardite Dust", "plasma.ardite"},
+  ["gregtech:gt.metaitem.01@2039"] = {"Arsenic Dust", "plasma.arsenic"},
+  ["gregtech:gt.metaitem.01@2063"] = {"Barium Dust", "plasma.barium"},
+  ["gregtech:gt.metaitem.01@2008"] = {"Beryllium Dust", "plasma.beryllium"},
+  ["gregtech:gt.metaitem.01@2062"] = {"Caesium Dust", "plasma.caesium"},
+  ["gregtech:gt.metaitem.01@2026"] = {"Calcium Dust", "plasma.calcium"},
+  ["gregtech:gt.metaitem.01@2055"] = {"Cadmium Dust", "plasma.cadmium"},
+  ["gregtech:gt.metaitem.01@2010"] = {"Carbon Dust", "plasma.carbon"},
+  ["gregtech:gt.metaitem.01@2065"] = {"Cerium Dust", "plasma.cerium"},
+  ["gregtech:gt.metaitem.01@2033"] = {"Cobalt Dust", "plasma.cobalt"},
+  ["gregtech:gt.metaitem.01@2035"] = {"Copper Dust", "plasma.copper"},
+  ["gregtech:gt.metaitem.01@2884"] = {"Desh Dust", "plasma.desh"},
+  ["gregtech:gt.metaitem.01@2073"] = {"Dysprosium Dust", "plasma.dysprosium"},
+  ["gregtech:gt.metaitem.01@2075"] = {"Erbium Dust", "plasma.erbium"},
+  ["gregtech:gt.metaitem.01@2070"] = {"Europium Dust", "plasma.europium"},
+  ["gregtech:gt.metaitem.01@2071"] = {"Gadolinium Dust", "plasma.gadolinium"},
+  ["gregtech:gt.metaitem.01@2037"] = {"Gallium Dust", "plasma.gallium"},
+  ["gregtech:gt.metaitem.01@2086"] = {"Gold Dust", "plasma.gold"},
+  ["gregtech:gt.metaitem.01@2074"] = {"Holmium Dust", "plasma.holmium"},
+  ["gregtech:gt.metaitem.01@2056"] = {"Indium Dust", "plasma.indium"},
+  ["gregtech:gt.metaitem.01@2032"] = {"Iron Dust", "plasma.iron"},
+  ["gregtech:gt.metaitem.01@2064"] = {"Lanthanum Dust", "plasma.lanthanum"},
+  ["gregtech:gt.metaitem.01@2006"] = {"Lithium Dust", "plasma.lithium"},
+  ["gregtech:gt.metaitem.01@2078"] = {"Lutetium Dust", "plasma.lutetium"},
+  ["gregtech:gt.metaitem.01@2018"] = {"Magnesium Dust", "plasma.magnesium"},
+  ["gregtech:gt.metaitem.01@2031"] = {"Manganese Dust", "plasma.manganese"},
+  ["gregtech:gt.metaitem.01@2340"] = {"Meteoric Iron Dust", "plasma.meteoriciron"},
+  ["gregtech:gt.metaitem.01@2048"] = {"Molybdenum Dust", "plasma.molybdenum"},
+  ["gregtech:gt.metaitem.01@2067"] = {"Neodymium Dust", "plasma.neodymium"},
+  ["gregtech:gt.metaitem.01@2034"] = {"Nickel Dust", "plasma.nickel"},
+  ["gregtech:gt.metaitem.01@2047"] = {"Niobium Dust", "plasma.niobium"},
+  ["gregtech:gt.metaitem.01@2393"] = {"Oriharukon Dust", "plasma.oriharukon"},
+  ["gregtech:gt.metaitem.01@2052"] = {"Palladium Dust", "plasma.palladium"},
+  ["gregtech:gt.metaitem.01@2021"] = {"Phosphorus Dust", "plasma.phosphorus"},
+  ["gregtech:gt.metaitem.01@2025"] = {"Potassium Dust", "plasma.potassium"},
+  ["gregtech:gt.metaitem.01@2066"] = {"Praseodymium Dust", "plasma.praseodymium"},
+  ["gregtech:gt.metaitem.01@2068"] = {"Promethium Dust", "plasma.promethium"},
+  ["gregtech:gt.metaitem.01@2043"] = {"Rubidium Dust", "plasma.rubidium"},
+  ["gregtech:gt.metaitem.01@2069"] = {"Samarium Dust", "plasma.samarium"},
+  ["gregtech:gt.metaitem.01@2020"] = {"Silicon Dust", "plasma.silicon"},
+  ["gregtech:gt.metaitem.01@2054"] = {"Silver Dust", "plasma.silver"},
+  ["gregtech:gt.metaitem.01@2017"] = {"Sodium Dust", "plasma.sodium"},
+  ["gregtech:gt.metaitem.01@2044"] = {"Strontium Dust", "plasma.strontium"},
+  ["gregtech:gt.metaitem.01@2022"] = {"Sulfur Dust", "plasma.sulfur"},
+  ["gregtech:gt.metaitem.01@2080"] = {"Tantalum Dust", "plasma.tantalum"},
+  ["gregtech:gt.metaitem.01@2059"] = {"Tellurium Dust", "plasma.tellurium"},
+  ["gregtech:gt.metaitem.01@2072"] = {"Terbium Dust", "plasma.terbium"},
+  ["gregtech:gt.metaitem.01@2076"] = {"Thulium Dust", "plasma.thulium"},
+  ["gregtech:gt.metaitem.01@2057"] = {"Tin Dust", "plasma.tin"},
+  ["gregtech:gt.metaitem.01@2028"] = {"Titanium Dust", "plasma.titanium"},
+  ["gregtech:gt.metaitem.01@2081"] = {"Tungsten Dust", "plasma.tungsten"},
+  ["gregtech:gt.metaitem.01@2097"] = {"Uranium 235 Dust", "plasma.uranium235"},
+  ["gregtech:gt.metaitem.01@2098"] = {"Uranium 238 Dust", "plasma.uranium"},
+  ["gregtech:gt.metaitem.01@2029"] = {"Vanadium Dust", "plasma.vanadium"},
+  ["gregtech:gt.metaitem.01@2077"] = {"Ytterbium Dust", "plasma.ytterbium"},
+  ["gregtech:gt.metaitem.01@2045"] = {"Yttrium Dust", "plasma.yttrium"},
+  ["gregtech:gt.metaitem.01@2036"] = {"Zinc Dust", "plasma.zinc"},
+  ["bartworks:gt.bwMetaGenerateddust@3"] = {"Zirconium Dust", "plasma.zirconium"},
+  ["bartworks:gt.bwMetaGenerateddust@30"] = {"Thorium 232 Dust", "plasma.thorium232"},
+  ["bartworks:gt.bwMetaGenerateddust@64"] = {"Ruthenium Dust", "plasma.ruthenium"},
+  ["bartworks:gt.bwMetaGenerateddust@78"] = {"Rhodium Dust", "plasma.rhodium"},
+  ["bartworks:gt.bwMetaGenerateddust@11000"] = {"Hafnium Dust", "plasma.hafnium"},
+  ["bartworks:gt.bwMetaGenerateddust@11012"] = {"Iodine Dust", "plasma.iodine"},
+  ["miscutils:itemDustGermanium@0"] = {"Germanium Dust", "plasma.germanium"},
+  ["miscutils:itemDustThallium@0"] = {"Thallium Dust", "plasma.thallium"},
+  ["miscutils:itemDustRhenium@0"] = {"Rhenium Dust", "plasma.rhenium"},
+  ["miscutils:itemDustCurium@0"] = {"Curium Dust", "plasma.curium"},
+  ["gregtech:gt.metaitem.01@2976"] = {"Awakened Draconium Dust", "plasma.draconiumawakened"},
+  ["gregtech:gt.metaitem.01@2395"] = {"Bedrockium Dust", "plasma.bedrockium"},
+  ["gregtech:gt.metaitem.01@2982"] = {"Cosmic Neutronium Dust", "plasma.cosmicneutronium"},
+  ["gregtech:gt.metaitem.01@2975"] = {"Draconium Dust", "plasma.draconium"},
+  ["DraconicEvolution:draconium_dust@0"] = {"Draconium Dust", "plasma.draconium"},
+  ["gregtech:gt.metaitem.01@2984"] = {"Flerovium Dust", "plasma.flerovium_gt5u"},
+  ["gregtech:gt.metaitem.01@2978"] = {"Ichorium Dust", "plasma.ichorium"},
+  ["gregtech:gt.metaitem.01@2397"] = {"Infinity Dust", "plasma.infinity"},
+  ["gregtech:gt.metaitem.01@2129"] = {"Neutronium Dust", "plasma.neutronium"},
+  ["gregtech:gt.metaitem.01@2329"] = {"Tritanium Dust", "plasma.tritanium"},
+  ["miscutils:itemDustCelestialTungsten@0"] = {"Celestial Tungsten Dust", "plasma.celestialtungsten"},
+  ["miscutils:itemDustChromaticGlass@0"] = {"Chromatic Glass Dust", "plasma.chromaticglass"},
+  ["miscutils:itemDustDragonblood@0"] = {"Dragonblood Dust", "plasma.dragonblood"},
+  ["miscutils:itemDustHypogen@0"] = {"Hypogen Dust", "plasma.hypogen"},
+  ["miscutils:itemDustRhugnor@0"] = {"Rhugnor Dust", "plasma.rhugnor"},
+  ["gregtech:gt.metaitem.01@147"] = {"Six-Phased Copper Dust", "plasma.sixphasedcopper"},
+}
 for _, entry in ipairs(cfg.materials) do
   assert(entry.kind == "item" or entry.kind == "fluid", "Invalid material kind")
   assert(type(entry.name) == "string" and entry.name ~= "", "Invalid material name")
   assert(entry.kind ~= "item" or integer(entry.damage, 0), "Invalid item damage")
   assert(integer(entry.target, 0), "Invalid target for " .. entry.name)
   entry.key = key(entry.kind, entry.name, entry.damage)
-  assert(not catalogue[entry.key], "Duplicate target: " .. entry.key)
-  catalogue[entry.key] = entry
+  local known = entry.kind == "item" and knownDusts[entry.key]
+  if known then entry.label = entry.label or known[1]; entry.plasma = known[2] end
+  if entry.kind == "item" and not magmatterDusts[entry.key] then
+    assert(not catalogue[entry.key], "Duplicate target: " .. entry.key)
+    catalogue[entry.key] = entry
+    if entry.label then
+      labelCatalogue[entry.label] = entry
+      labelCatalogue["Pile of " .. entry.label] = entry
+    end
+  end
 end
 
 local function bind(address, role, required)
@@ -46,8 +159,15 @@ local function scan(stock)
       local amount = kind == "item" and row.size or row.amount
       assert(integer(amount, 0), "Invalid stock amount for " .. row.name)
       local id = key(kind, row.name, row.damage)
-      if catalogue[id] and (kind ~= "item" or not row.hasTag) then
-        counts[id] = (counts[id] or 0) + amount
+      local entry = catalogue[id]
+      local countedId = id
+      if not entry and kind == "item" and row.label then
+        entry = labelCatalogue[row.label]
+        countedId = entry and entry.key
+        if entry and row.label:sub(1, 8) == "Pile of " then amount = amount * 9 end
+      end
+      if entry and (kind ~= "item" or not row.hasTag) then
+        counts[countedId] = (counts[countedId] or 0) + amount
       end
     end
   end
@@ -60,7 +180,8 @@ local function selectLowest(counts)
   local selected, present
   for _, entry in ipairs(cfg.materials) do
     local amount = counts[entry.key] or 0
-    if amount < entry.target and (not selected or amount * selected.target < present * entry.target) then
+    if catalogue[entry.key] and amount < entry.target
+      and (not selected or amount * selected.target < present * entry.target) then
       selected, present = entry, amount
     end
   end
