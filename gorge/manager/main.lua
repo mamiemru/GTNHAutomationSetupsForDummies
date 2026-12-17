@@ -76,11 +76,15 @@ local function findCraft(main, entry)
     if type(recipe) == "table" or type(recipe) == "userdata" then
       local ok, stack = pcall(recipe.getStack)
       if ok and type(stack) == "table" and stack.name == entry.name then
-        if entry.kind == "item" and stack.damage == entry.damage and not stack.hasTag then return recipe end
-        if entry.kind == "fluid" and type(stack.amount) == "number" and stack.damage == nil then return recipe end
+        if entry.kind == "item" and stack.damage == entry.damage and not stack.hasTag then return recipe, stack end
+        if entry.kind == "fluid" and type(stack.amount) == "number" and stack.damage == nil then return recipe, stack end
       end
     end
   end
+end
+
+local function entryName(entry, stack)
+  return (stack and stack.label) or entry.label or entry.name
 end
 
 local stock, main, redstone
@@ -91,7 +95,7 @@ local function tick()
     local job = active.job
     local computing = job.isComputing()
     assert(type(computing) == "boolean", "Unknown craft calculation status")
-    if computing then return true, "Calculating " .. active.entry.key end
+    if computing then return true, "Calculating " .. active.label end
     local failed, reason = job.hasFailed()
     assert(type(failed) == "boolean", "Unknown craft failure status")
     if not failed then
@@ -101,15 +105,15 @@ local function tick()
     if failed then
       local id = active.entry.key
       active = nil
-      return false, "Craft failed for " .. id .. ": " .. tostring(reason or "canceled")
+      return false, "Craft failed for " .. active.label .. " (" .. id .. "): " .. tostring(reason or "canceled")
     end
     local done = job.isDone()
     assert(type(done) == "boolean", "Unknown craft completion status")
-    if not done then return true, "Crafting " .. active.entry.key end
+    if not done then return true, "Crafting " .. active.label end
     delivery = active
     delivery.deadline = computer.uptime() + cfg.settleSeconds
     active = nil
-    return true, "Craft finished; waiting for replenisher: " .. delivery.entry.key
+    return true, "Craft finished; waiting for replenisher: " .. delivery.label
   end
 
   local counts = scan(stock)
@@ -123,24 +127,25 @@ local function tick()
   end
   local entry, present = selectLowest(counts)
   if not entry then return true, "All enabled targets met" end
-  local craft = findCraft(main, entry)
+  local craft, stack = findCraft(main, entry)
   if not craft then return false, "Missing mainnet pattern: " .. entry.key end
+  local label = entryName(entry, stack)
   local amount = math.min(entry.target - present, entry.kind == "item" and cfg.itemBatch or cfg.fluidBatch)
   -- A thrown request can still have submitted a job; do not blindly repeat it.
-  ambiguous = "Unknown request outcome for " .. entry.key .. "; check the mainnet CPU before restarting"
+  ambiguous = "Unknown request outcome for " .. label .. "; check the mainnet CPU before restarting"
   local called, job, reason = pcall(craft.request, amount)
   if not called then
     return false, ambiguous .. ": " .. tostring(job)
   end
   if job == nil and type(reason) == "string" then
     ambiguous = nil
-    return false, "Request refused for " .. entry.key .. ": " .. reason
+    return false, "Request refused for " .. label .. ": " .. reason
   end
   if type(job) ~= "table" and type(job) ~= "userdata" then return false, ambiguous end
-  active = {job = job, entry = entry, before = present}
+  active = {job = job, entry = entry, label = label, before = present}
   ambiguous = nil
   return true, string.format("Requested %d %s of %s (%d/%d in stock)",
-    amount, entry.kind == "item" and "items" or "mB", entry.key, present, entry.target)
+    amount, entry.kind == "item" and "items" or "mB", label, present, entry.target)
 end
 
 local function log(ok, message)
@@ -164,9 +169,9 @@ if mode == "--check" then
   bind(cfg.redstone, "Redstone I/O", {"setOutput"})
   local entry, present = selectLowest(scan(stock))
   if entry then
-    local craft = findCraft(main, entry)
+    local craft, stack = findCraft(main, entry)
     log(craft ~= nil, string.format("Lowest: %s (%d/%d); mainnet pattern %s",
-      entry.key, present, entry.target, craft and "found" or "missing"))
+      entryName(entry, stack) .. " [" .. entry.key .. "]", present, entry.target, craft and "found" or "missing"))
   else log(true, "All enabled targets met") end
   return
 end
