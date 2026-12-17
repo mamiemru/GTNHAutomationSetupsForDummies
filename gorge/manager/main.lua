@@ -176,11 +176,12 @@ local function scan(stock)
   return counts
 end
 
-local function selectLowest(counts)
+local function selectLowest(counts, skipped)
   local selected, present
   for _, entry in ipairs(cfg.materials) do
     local amount = counts[entry.key] or 0
     if catalogue[entry.key] and amount < entry.target
+      and not (skipped and skipped[entry.key])
       and (not selected or amount * selected.target < present * entry.target) then
       selected, present = entry, amount
     end
@@ -255,27 +256,38 @@ local function tick()
     end
     delivery = nil
   end
-  local entry, present = selectLowest(counts)
-  if not entry then return true, "All enabled targets met" end
-  local craft, stack = findCraft(main, entry)
-  if not craft then return false, "Missing mainnet pattern: " .. entryName(entry) .. " [" .. entry.key .. "]" end
-  local label = entryName(entry, stack)
-  local amount = math.min(entry.target - present, entry.kind == "item" and cfg.itemBatch or cfg.fluidBatch)
-  -- A thrown request can still have submitted a job; do not blindly repeat it.
-  ambiguous = "Unknown request outcome for " .. label .. "; check the mainnet CPU before restarting"
-  local called, job, reason = pcall(craft.request, amount)
-  if not called then
-    return false, ambiguous .. ": " .. tostring(job)
+  local skipped = {}
+  while true do
+    local entry, present = selectLowest(counts, skipped)
+    if not entry then
+      return true, next(skipped) and "All currently craftable QGP dusts requested; skipped unavailable entries"
+        or "All enabled QGP dust targets met"
+    end
+    local craft, stack = findCraft(main, entry)
+    local label = entryName(entry, stack)
+    if not craft then
+      skipped[entry.key] = true
+      print("[skip] Missing mainnet pattern: " .. label .. " [" .. entry.key .. "]")
+    else
+      local amount = math.min(entry.target - present, entry.kind == "item" and cfg.itemBatch or cfg.fluidBatch)
+      -- A thrown request can still have submitted a job; do not blindly repeat it.
+      ambiguous = "Unknown request outcome for " .. label .. "; check the mainnet CPU before restarting"
+      local called, job, reason = pcall(craft.request, amount)
+      if not called then return false, ambiguous .. ": " .. tostring(job) end
+      if job == nil and type(reason) == "string" then
+        skipped[entry.key] = true
+        ambiguous = nil
+        print("[skip] Request refused for " .. label .. ": " .. reason)
+      elseif type(job) ~= "table" and type(job) ~= "userdata" then
+        return false, ambiguous
+      else
+        active = {job = job, entry = entry, label = label, before = present}
+        ambiguous = nil
+        return true, string.format("Requested %d %s of %s (%d/%d in stock)",
+          amount, entry.kind == "item" and "items" or "mB", label, present, entry.target)
+      end
+    end
   end
-  if job == nil and type(reason) == "string" then
-    ambiguous = nil
-    return false, "Request refused for " .. label .. ": " .. reason
-  end
-  if type(job) ~= "table" and type(job) ~= "userdata" then return false, ambiguous end
-  active = {job = job, entry = entry, label = label, before = present}
-  ambiguous = nil
-  return true, string.format("Requested %d %s of %s (%d/%d in stock)",
-    amount, entry.kind == "item" and "items" or "mB", label, present, entry.target)
 end
 
 local function log(ok, message)
