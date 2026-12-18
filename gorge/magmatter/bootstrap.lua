@@ -17,6 +17,17 @@ local url = "https://raw.githubusercontent.com/mamiemru/GTNHAutomationSetupsForD
   .. folder .. "/" .. program
 local content, reason = download(url)
 if content then
+  if #content < 100 then
+    print("[update] refused empty/invalid main.lua (" .. #content .. " bytes)")
+    content = nil
+  end
+  local syntax, syntaxReason = content and load(content, "main.lua")
+  if content and not syntax then
+    print("[update] refused invalid main.lua: " .. tostring(syntaxReason))
+    content = nil
+  end
+end
+if content then
   local temporary = program .. ".update"
   local file = assert(io.open(temporary, "w"), "cannot write " .. temporary)
   file:write(content)
@@ -28,7 +39,7 @@ if content then
   target:write(updated)
   target:close()
   filesystem.remove(temporary)
-  print("[update] updated " .. program)
+  print("[update] updated " .. program .. " (" .. #updated .. " bytes)")
 else
   print("[update] offline: " .. tostring(reason))
 end
