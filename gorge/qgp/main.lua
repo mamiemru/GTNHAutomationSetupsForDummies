@@ -83,10 +83,19 @@ local function transfer(fn, count)
   hold("unknown transfer result; check the destination before resuming")
 end
 
-local stateFile = cfg.pendingFile or "qgp.state"
+-- OpenOS io.open resolves against the working directory; filesystem.remove does not.
+local resolve = require("shell").resolve
+local stateFile = resolve(cfg.pendingFile or "qgp.state")
 local stateDirectory = stateFile:match("^(.*)/[^/]+$")
-if stateDirectory and not filesystem.exists(stateDirectory) then stateFile = "qgp.state" end
+if stateDirectory and stateDirectory ~= "" and not filesystem.exists(stateDirectory) then
+  stateFile = resolve("qgp.state")
+end
 local transferFile = stateFile .. ".transfer"
+local function removeChecked(path)
+  local _, reason = filesystem.remove(path)
+  assert(not filesystem.exists(path), "cannot remove " .. path .. ": " .. tostring(reason or "file still exists"))
+end
+
 local function writeChecked(path, data)
   local file = assert(io.open(path, "w"))
   local ok, err = pcall(function()
@@ -136,6 +145,21 @@ local function loadState()
   end
   debug("loaded state stage=" .. state.stage .. " index=" .. tostring(state.index))
   return state
+end
+
+local function recoverTransfer(state)
+  if not filesystem.exists(transferFile) then return end
+  local file = assert(io.open(transferFile, "r"))
+  local data = file:read("*a")
+  file:close()
+  local plasma, index, before, attempted = (data or ""):match("^(%S+) dose=(%d+) remaining=(%d+) attempted=(%d+)\n$")
+  index, before, attempted = tonumber(index), tonumber(before), tonumber(attempted)
+  local dose = state and state.stage == "deliver" and state.index == index and state.doses[index]
+  assert(dose and dose.plasma == plasma and integer(before, 1, dose.dose)
+    and integer(attempted, 1, before) and dose.remaining == before - attempted,
+    "uncertain transfer: inspect " .. transferFile .. " and reconcile destination before restarting")
+  removeChecked(transferFile)
+  print("[resume] " .. plasma .. ": " .. attempted .. " mB already recorded; " .. dose.remaining .. " mB remaining")
 end
 
 local function stage(name, fn)
@@ -237,12 +261,15 @@ local function signal(level)
   assert(redstone.getOutput(cfg.clearRedstoneSide) == level, "clear redstone output did not reach " .. level)
 end
 
-local function clearGreen(state, deadline, pulse)
-  retry("wait for Green Ender IO clear", function()
-    local remaining = false
+local function clearStage(state, deadline)
+  local function remaining()
+    local items, fluids, seen = 0, 0, {}
     for _, kind in ipairs({"item", "fluid"}) do
       local method = kind == "item" and "getItemsInNetwork" or "getFluidsInNetwork"
-      for _, row in ipairs(network(green, method, deadline)) do
+      -- Do not retry a failed network read while the drain is powered.
+      local rows, reason = green[method]()
+      assert(type(rows) == "table", method .. ": " .. tostring(reason or "network read unavailable"))
+      for _, row in ipairs(rows) do
         local amount = kind == "item" and row.size or row.amount
         assert(integer(amount, 0, 2147483647), "invalid Green quantity")
         if amount > 0 and not (kind == "fluid" and row.name == cfg.qgpFluid) then
@@ -253,26 +280,42 @@ local function clearGreen(state, deadline, pulse)
               break
             end
           end
-          assert(captured and not row.hasTag and amount <= captured.amount,
+          local total = (seen[captured] or 0) + amount
+          assert(captured and not row.hasTag and total <= captured.amount,
             "unexpected Green content before clear: " .. tostring(row.name) .. " amount=" .. amount)
-          remaining = true
+          seen[captured] = total
+          if kind == "item" then items = items + amount else fluids = fluids + amount end
         end
       end
     end
-    if remaining then pulse() end
-    return not remaining
-  end, deadline)
-end
-
-local function clearStage(state, deadline)
-  -- Check what the conduit is about to drain, and always try to turn it off.
-  local function pulse()
-    debug("pulse clear redstone side=" .. cfg.clearRedstoneSide)
-    local ok, err = pcall(function() signal(15); wait(cfg.clearPulseSeconds or 1) end)
-    signal(0)
-    if not ok then error(err, 0) end
+    return items, fluids
   end
-  clearGreen(state, deadline, pulse)
+
+  local items, fluids = remaining()
+  if items == 0 and fluids == 0 then return end
+  local interval = cfg.clearPollSeconds or cfg.clearPulseSeconds or 1
+  assert(type(interval) == "number" and interval > 0 and interval < math.huge, "invalid Green clear poll interval")
+  if computer.uptime() >= deadline then error(TIMEOUT, 0) end
+  local same = 0
+  print("[clear] Ender IO output ON: side=" .. cfg.clearRedstoneSide .. " level=15")
+  local ok, err = pcall(function()
+    signal(15)
+    while computer.uptime() < deadline do
+      wait(math.min(interval, deadline - computer.uptime()))
+      local nextItems, nextFluids = remaining()
+      print(string.format("[clear] Green remaining: %d items, %d mB", nextItems, nextFluids))
+      if nextItems == 0 and nextFluids == 0 then return end
+      if nextItems == items and nextFluids == fluids then same = same + 1 else same = 0 end
+      if same == 5 then
+        print("[clear] No progress despite level 15; check the OC Redstone I/O face, Ender IO active-on-signal channel, and ME IO Port routing")
+      end
+      items, fluids = nextItems, nextFluids
+    end
+    error(TIMEOUT, 0)
+  end)
+  signal(0)
+  print("[clear] Ender IO output OFF: side=" .. cfg.clearRedstoneSide)
+  if not ok then error(err, 0) end
 end
 
 local function dose(state, d, deadline)
@@ -295,7 +338,7 @@ local function dose(state, d, deadline)
       remaining = remaining - moved
       d.remaining = remaining
       if moved > 0 then saveState(state) end
-      assert(filesystem.remove(transferFile), "cannot remove " .. transferFile)
+      removeChecked(transferFile)
       if moved == 0 then print("[wait] destination accepted 0 mB; check outputSide and capacity"); wait() end
     else
       print("[wait] " .. d.plasma .. " stock/crafting; seen=" .. tostring(source.name)
@@ -368,8 +411,8 @@ local function run()
   if not valid then hold("missing component methods; run lua main.lua --check") end
   controlsEnabled = true
   signal(0)
-  assert(not filesystem.exists(transferFile), "uncertain transfer: inspect " .. transferFile .. " and reconcile destination before restarting")
   local state = loadState()
+  recoverTransfer(state)
   if not state then fluidConfig(purple) end
   print("QGP feeder started; Q to quit. Timeouts keep the current cycle.")
   while true do
@@ -397,7 +440,7 @@ local function run()
       for i = state.index, 7 do dose(state, state.doses[i], deadline); state.index = i + 1; saveState(state) end
       return true
     end) then goto continue end
-    assert(filesystem.remove(stateFile), "cannot remove " .. stateFile)
+    removeChecked(stateFile)
     state = nil
     print("[done] seven doses accepted by destination; consumption is not observable without Blue")
     ::continue::
