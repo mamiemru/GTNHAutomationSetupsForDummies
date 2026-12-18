@@ -2,8 +2,8 @@ local sides = require("sides")
 
 local config = {
   -- Replace these with the component addresses from the OC Analyzer.
-  -- Purple from the Magmatter setup; use only if it exposes the replenisher stock.
-  stockInterface = "eea1983d-b0f5-40f2-8437-28b3c12e8769",
+  -- The manager scans the same mainnet that contains the patterns.
+  stockInterface = nil,
   mainInterface = "REPLACE-MAIN-INTERFACE-UUID",
   redstone = "REPLACE-REDSTONE-UUID",
   redstoneSide = sides.east,
@@ -13,6 +13,9 @@ local config = {
   fluidBatch = 100000,
   materials = {},
 }
+
+-- Single-network mode: dusts and patterns are exposed by mainInterface.
+config.stockInterface = config.mainInterface
 
 -- Edit targets in the catalogue below: dust and rawFluid take the input
 -- target first, then the plasma target. Set either to 0 to disable only
