@@ -6,7 +6,7 @@ local mode = ...
 assert(mode == nil or mode == "--check", "Usage: lua main.lua [--check]")
 
 local function key(kind, name, damage)
-  return kind .. ":" .. name .. (kind == "item" and "@" .. damage or "")
+  return kind == "item" and name .. "@" .. damage or kind .. ":" .. name
 end
 
 local function integer(n, min)
@@ -235,8 +235,9 @@ local function tick()
     end
     if failed then
       local id = active.entry.key
+      local label = active.label or entryName(active.entry)
       active = nil
-      return false, "Craft failed for " .. active.label .. " (" .. id .. "): " .. tostring(reason or "canceled")
+      return false, "Craft failed for " .. label .. " (" .. id .. "): " .. tostring(reason or "canceled")
     end
     local done = job.isDone()
     assert(type(done) == "boolean", "Unknown craft completion status")
