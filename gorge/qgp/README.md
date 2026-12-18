@@ -1,33 +1,28 @@
 # LazyQGP
-QGP feeder for OpenComputers, using the same Green / Purple / Blue idea as [LazyMagmatter](../magmatter).
+QGP feeder for OpenComputers, using Green/Purple interfaces and Ender IO ports.
 
-One computer, one Exotic Module, two files: `config.lua` and `main.lua`.
+One computer, one Exotic Module, `config.lua` and `main.lua`.
 Put **one ME Output Bus and one ME Output Hatch** on the structure, connected to Green, and **one Advanced ME Stocking Input Hatch** connected to Blue. Turn Magmatter mode **off** before generating the puzzle.
 
-Green stores the output clues so OC can read them before trashing them. Use a full-block ME Fluid/Dual Interface and an adapter; it must expose network reads, item configuration and fluid configuration.
-A transposer takes items from that interface to an item trash, and fluids to a fluid trash. No Crafting Card on Green, no automatic extraction or unrestricted void storage bus before the script reads the clues.
+Green stores the output clues so OC can read them before clearing them. Use a full-block ME Fluid/Dual Interface and an adapter; it must expose network reads, item configuration and fluid configuration. The clear Redstone output pulses an Ender IO conduit/IO-port route. No cleanup transposer is used.
 Route `quarkgluonplasma` to product storage through a QGP-filtered storage bus, priority 1000. The script never selects QGP for trash.
 
 Purple stores/crafts the plasmas. Put a **Crafting Card** in its full-block ME Fluid Interface, with working plasma patterns, ingredients and crafting CPUs on Purple's network.
-The output transposer sends exact amounts from that interface into a **passive ME Fluid Interface on Blue**. The descriptor selects the fluid; the program counts how much actually moves.
+The output transposer sends exact amounts from Purple directly into the Ender IO input port. There is no Blue ME interface; the program counts how much actually moves into the output port.
 Purple buffers up to 16,000 mB per slot; keep spare storage for leftovers returned after clearing the selection.
 
-Blue is isolated fluid storage for this module's seven doses. Give it space for at least seven fluid types and all seven quantities.
-Connect its stocking hatch, enable **auto-pull**, and set the minimum amount to **1**. No other consumer, bulk-stock connection or automatic refill on Blue.
-
 ```text
-Exotic ME outputs -> GREEN -> interface -> transposer -> item/fluid trash
-PURPLE + crafting -> interface -> transposer -> passive BLUE interface
-BLUE fluid storage -> Advanced ME Stocking Input Hatch -> Exotic
+Exotic ME outputs -> GREEN -> interface -> Ender IO conduit/IO port
+PURPLE + crafting -> interface -> transposer -> Ender IO input port -> Exotic
 ```
 
-Default sides, relative to each transposer: Purple/Green interface **west (4)**, Blue interface/item trash **east (5)**, fluid trash **up (1)**.
-Connect the three interfaces and two transposers to OC through adapters/cables. Fill their full UUIDs in `config.lua`; adjust sides if your placement differs.
+Default sides: Purple interface **west (4)** and Ender IO output port **east (5)**. Set `clearRedstone` and `clearRedstoneSide` to the OC Redstone I/O controlling the Ender IO clear route.
+Connect Green, Purple, the output transposer and Redstone I/O to OC through adapters/cables. Fill their full UUIDs in `config.lua`; adjust sides if your placement differs.
 Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection for transposer reads. No database or Computronics controller is needed.
 Dust mapping includes 70 fixed `name@damage` identities: 60 GT dusts, six BartWorks dusts and four GT++ dusts. These do not depend on the display language or `oreNames`. It cross-checks any recognized ore names and exact English labels, including `Raw Silicon Dust` and isotope names. Pack unification can select a different item: inspect `--materials` and add a verified `dustItems` override or an exact localized `dustLabels` entry. Unknown or conflicting mappings never reach cleanup.
 
-Copy both files to `/home/qgp`. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
-Start with empty Blue storage and clean interface buffers, sufficient power and loaded chunks, then run:
+Copy the files to any directory. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
+Start with clean interface buffers, a working Ender IO clear/output route, sufficient power and loaded chunks, then run:
 ```sh
 cd /home/qgp
 lua main.lua --check

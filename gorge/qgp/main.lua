@@ -150,7 +150,7 @@ local function dustPlasma(item)
   return plasma
 end
 
-local green, purple, blue, output, clear
+local green, purple, output, redstone
 local function network(interface, method)
   return retry(method, function()
     local entries, reason = interface[method]()
@@ -199,13 +199,6 @@ local function release()
   end
 end
 
-local function emptyBlue()
-  for _, fluid in ipairs(network(blue, "getFluidsInNetwork")) do
-    if (fluid.amount or 0) > 0 then return false end
-  end
-  return true
-end
-
 local function emptyBuffer(tp, side)
   for _, fluid in ipairs(tanks(tp, side)) do if fluid.amount > 0 then return false end end
   return true
@@ -249,47 +242,24 @@ local function remainingClue(d)
   return false
 end
 
-local function clearClue(d, deadline)
-  local remaining = d.amount
-  if d.kind == "item" then
-    retry("select dust clue", function()
-      return green.setInterfaceConfiguration(1, {name = d.name, damage = d.damage, size = d.amount})
-    end, deadline)
-    else fluidConfig(green, d.name, deadline) end
-  retry("clear " .. d.name, function()
-    local buffered = false
-    if d.kind == "item" then
-      for slot, item in ipairs(items()) do
-        if item then
-          if item.name ~= d.name or item.damage ~= d.damage then hold("unexpected item in Green buffer") end
-          if remaining == 0 then hold("extra dust clue in Green buffer") end
-          local count = math.min(item.size, remaining)
-          remaining = remaining - transfer(function()
-            return clear.transferItem(cfg.greenSide, cfg.itemTrashSide, count, slot)
-          end, count)
-          buffered = true
-        end
-      end
-    else
-      for index, fluid in ipairs(tanks(clear, cfg.greenSide)) do
-        if fluid.amount > 0 then
-          if fluid.name ~= d.name then hold("unexpected fluid in Green buffer") end
-          if remaining == 0 then hold("extra fluid clue in Green buffer") end
-          local count = math.min(fluid.amount, remaining)
-          remaining = remaining - transfer(function()
-            local result, moved = clear.transferFluid(cfg.greenSide, cfg.fluidTrashSide, count, index - 1)
-            if result == nil then return nil, moved end
-            return moved
-          end, count)
-          buffered = true
-        end
-      end
-    end
-    return remaining == 0 and not buffered and not remainingClue(d)
+local function clearGreen(deadline)
+  retry("pulse Ender IO clear", function()
+    local ok, reason = pcall(redstone.setOutput, cfg.clearRedstoneSide, 15)
+    if not ok then return nil, reason end
+    wait(cfg.clearPulseSeconds or 1)
+    ok, reason = pcall(redstone.setOutput, cfg.clearRedstoneSide, 0)
+    if not ok then return nil, reason end
+    return true
   end, deadline)
-  if d.kind == "item" then
-    retry("release dust filter", function() return green.setInterfaceConfiguration(1) end, deadline)
-    else fluidConfig(green, nil, deadline) end
+  retry("wait for Green Ender IO clear", function()
+    for _, item in ipairs(network(green, "getItemsInNetwork")) do
+      if (item.size or 0) > 0 then return false end
+    end
+    for _, fluid in ipairs(network(green, "getFluidsInNetwork")) do
+      if fluid.name ~= cfg.qgpFluid and (fluid.amount or 0) > 0 then return false end
+    end
+    return true
+  end, deadline)
 end
 
 local function dose(d, deadline)
@@ -302,7 +272,7 @@ local function dose(d, deadline)
       local count = math.min(remaining, source.amount, 16000)
       -- A thrown transfer may already have moved fluid. Never replay it blindly.
       local moved = transfer(function()
-        local result, n = output.transferFluid(cfg.purpleSide, cfg.blueSide, count, 0)
+        local result, n = output.transferFluid(cfg.purpleSide, cfg.outputSide, count, 0)
         if result == nil then return nil, n end
         return n
       end, count)
@@ -345,16 +315,15 @@ local function run()
   local devices = {
     {"Green", cfg.greenInterface, {"getItemsInNetwork", "getFluidsInNetwork", "setInterfaceConfiguration", "setFluidInterfaceConfiguration"}},
     {"Purple", cfg.purpleInterface, {"setFluidInterfaceConfiguration"}},
-    {"Blue", cfg.blueInterface, {"getFluidsInNetwork"}},
     {"output transposer", cfg.outputTransposer, {"getFluidInTank", "transferFluid"}},
-    {"cleanup transposer", cfg.clearTransposer, {"getInventorySize", "getStackInSlot", "getFluidInTank", "transferItem", "transferFluid"}}
+    {"clear Redstone", cfg.clearRedstone, {"setOutput"}}
   }
   local resolved, valid = {}, true
   for index, device in ipairs(devices) do
     local value, supported = proxy(device[2], device[1], device[3])
     resolved[index], valid = value, supported and valid
   end
-  green, purple, blue, output, clear = table.unpack(resolved, 1, 5)
+  green, purple, output, redstone = table.unpack(resolved, 1, 4)
   if checkOnly then
     print(valid and "API check passed; no filters or transfers changed."
       or "API check failed; check the listed UUIDs, block types and OC integrations.")
@@ -364,7 +333,6 @@ local function run()
   local state = loadState()
   controlsEnabled = true
   release()
-  retry("Blue must be empty", emptyBlue)
   retry("Purple buffer must be empty", function() return emptyBuffer(output, cfg.purpleSide) end)
   print("QGP feeder started; Q to quit. Resource waits have no timeout.")
   while true do
@@ -381,7 +349,7 @@ local function run()
     state = state or {stage = "clear", index = 1, doses = doses}
     saveState(state)
     if state.stage == "clear" and not stage("clear clues", function(deadline)
-      for i = state.index, 7 do clearClue(state.doses[i], deadline); state.index = i + 1; saveState(state) end
+      clearGreen(deadline); state.index = 8; saveState(state)
       return true
     end) then goto continue end
     release()
@@ -393,13 +361,12 @@ local function run()
       for _, d in ipairs(doses) do if remainingClue(d) then return false end end
       return true
     end)
-    retry("Blue must still be empty", emptyBlue)
     state.stage = "deliver"; state.index = 1; saveState(state)
     if not stage("deliver doses", function(deadline)
       for i = state.index, 7 do dose(state.doses[i], deadline); state.index = i + 1; saveState(state) end
       return true
     end) then goto continue end
-    retry("stocking hatch to consume all seven doses", emptyBlue)
+    retry("Ender IO output buffer empty", function() return emptyBuffer(output, cfg.purpleSide) end)
     filesystem.remove(cfg.pendingFile); state = nil
     print("[done] doses consumed; waiting for the next puzzle")
     ::continue::
