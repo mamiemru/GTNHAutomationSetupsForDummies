@@ -28,6 +28,15 @@ local function updateFile(path)
     log("offline: " .. tostring(reason))
     return false
   end
+  if #content < 100 then
+    log("refused empty/invalid " .. path)
+    return false
+  end
+  local syntax, syntaxReason = load(content, path)
+  if not syntax then
+    log("refused invalid " .. path .. ": " .. tostring(syntaxReason))
+    return false
+  end
   local temporary = path .. ".update"
   local file, openReason = io.open(temporary, "w")
   if not file then
