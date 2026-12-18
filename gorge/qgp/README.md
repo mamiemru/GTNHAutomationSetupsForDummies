@@ -25,16 +25,18 @@ Copy `start.lua`, `bootstrap.lua`, `main.lua` and `config.lua` to any directory.
 Start with clean interface buffers, a working Ender IO clear/output route, sufficient power and loaded chunks, then run:
 ```sh
 cd /home/qgp
-lua start.lua --check
+lua main.lua --check
 lua start.lua
 ```
 
 Only start feeding if every component reports `OK`. A `MISSING` line lists the exact callbacks absent from that address. The ME callbacks and Crafting Card support were checked against the installed OC 1.13.3-GTNH and merged Applied-Energistics-2-NH 1.0.21 binaries, not the old standalone AE2FC 1.0.21 addon.
 To inspect the actual Green descriptors and mappings without changing filters or trashing anything, run `lua main.lua --materials`. This needs only Green's two network-read callbacks.
 
-It records seven stable clues, trashes those exact clues, delivers the seven doses, then waits for the stocking hatch to consume them. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.**
-Missing stock, crafting, lag, blocked Ender IO output or a busy clear route: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
-A lost transfer result pauses instead of guessing. If `qgp.pending` exists after a stop/crash, inspect the machine, clear/reconcile Green and Blue and the interface buffers before removing it and restarting. This is not a crash-atomic delivery guarantee.
+It records seven stable clues, pulses the Green clear circuit, and verifies that the clues are gone before sending doses. The clear route must protect finished QGP independently of the script. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.** Without a Blue interface, the transposer can confirm acceptance by the destination, not consumption by the hatch.
+
+`--check` lists the exposed tank count on all six transposer faces. `purpleSide` must expose tank 1; an empty tank reports `amount=0`, while a face with zero tanks is a wiring or inspection issue. A live tank on the configured face still does not prove that the correct interface is attached.
+
+Missing stock, crafting, lag, a blocked output or a busy clear route are retried without forgetting completed doses. Q stops the program. A `.transfer` marker, an invalid state, or an older unversioned journal blocks automatic resumption. Inspect the module's **Expected Inputs**, the destination and the saved quantities before reconciling those files. Do not remove the marker and blindly restart: a transfer may have partially or fully succeeded.
 
 One isolated Green/Ender IO route per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
 Tested in simulation, **not yet validated in-game**.
