@@ -3,6 +3,7 @@ local computer = require("computer")
 local event = require("event")
 local cfg = assert(loadfile("./config.lua"))()
 local mode = ...
+print("[manager] starting (mode=" .. tostring(mode) .. ")")
 assert(mode == nil or mode == "--check", "Usage: lua main.lua [--check]")
 
 local function key(kind, name, damage)
@@ -201,10 +202,13 @@ local function findCraft(main, entry)
         if type(recipe) == "table" or type(recipe) == "userdata" then
           local ok, stack = pcall(recipe.getStack)
           if ok and type(stack) == "table" then
-            local exact = stack.name == entry.name and not stack.hasTag
+            -- Pattern outputs can expose a harmless NBT marker through OC.
+            -- Registry name + numeric metadata remain the authoritative identity.
+            local exact = stack.name == entry.name
               and (entry.kind == "item"
-                and stack.damage == entry.damage
-                or entry.kind == "fluid" and type(stack.amount) == "number" and stack.damage == nil)
+                and tonumber(stack.damage) == entry.damage
+                or entry.kind == "fluid" and type(stack.amount) == "number"
+                  and (stack.damage == nil or tonumber(stack.damage) == 0))
             local labelled = entry.label and stack.label == entry.label
             if exact or labelled then return recipe, stack end
           end
