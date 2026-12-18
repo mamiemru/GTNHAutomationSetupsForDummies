@@ -186,7 +186,6 @@ local function tanks(tp, side)
         .. " amount=" .. tostring(entries.amount))
       return {entries}
     end
-    assert(#entries > 0, reason or "fluid buffer unavailable")
     debug("tank side=" .. tostring(side) .. " count=" .. tostring(#entries))
     return entries
   end)
@@ -297,7 +296,9 @@ local function dose(d, deadline)
   fluidConfig(purple, d.plasma, deadline)
   local remaining = d.remaining or d.dose
   while remaining > 0 do
-    local source = retry("read Purple output", function() return tanks(output, cfg.purpleSide)[1] end, deadline)
+    local source = retry("read Purple output", function()
+      return tanks(output, cfg.purpleSide)[1] or {amount = 0, name = nil}
+    end, deadline)
     if source.amount > 0 and source.name == d.plasma then
       local count = math.min(remaining, source.amount, 16000)
       debug("dose plasma=" .. d.plasma .. " remaining=" .. remaining
