@@ -4,11 +4,11 @@ One OpenComputers PC, two adapters with full-block ME Dual Interfaces, and one O
 
 | Component | Connection |
 | --- | --- |
-| `stockInterface` | The isolated AE subnet exposing the contents of the replenishers. Do not expose the mainnet bulk storage or the Exoticizer clue outputs here. |
-| `mainInterface` | The mainnet with processing patterns, ingredients and crafting CPUs. Craft results stay on this network. |
+| `stockInterface` | Automatically uses `mainInterface`; the manager scans the same network for dust stock. |
+| `mainInterface` | The mainnet with dusts, processing patterns, ingredients and crafting CPUs. Craft results stay on this network. |
 | `redstone` / `redstoneSide` | OC redstone component and the side wired to a lamp or other alarm input. An ME Level Emitter is not an OC output. |
 
-The replenishers must pull from the mainnet independently. Give each configured material a route into the monitored stock, matching its exact identity and target. The two AE networks stay separate even though their adapters share the OC cable.
+The replenishers must pull from and return to the mainnet. Give each configured material a route into the monitored stock, matching its exact identity and target.
 
 Set the three addresses and side in `config.lua`. Keep `start.lua`, `bootstrap.lua`, `main.lua` and `config.lua` in the same OpenOS directory, then run:
 

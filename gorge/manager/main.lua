@@ -305,7 +305,6 @@ end
 local function bindNetworks()
   stock = bind(cfg.stockInterface, "Replenisher interface", {"getItemsInNetwork", "getFluidsInNetwork"})
   main = bind(cfg.mainInterface, "Mainnet interface", {"getCraftables"})
-  assert(stock.address ~= main.address, "Stock and mainnet interfaces must be distinct")
 end
 
 local function step()
