@@ -162,7 +162,10 @@ end
 local function tanks(tp, side)
   return retry("read fluid buffer", function()
     local entries, reason = tp.getFluidInTank(side)
-    assert(type(entries) == "table" and #entries > 0, reason or "fluid buffer unavailable")
+    assert(type(entries) == "table", reason or "fluid buffer unavailable")
+    -- OC builds differ: some return one tank table, others return an array of tanks.
+    if entries.name ~= nil or entries.amount ~= nil then return {entries} end
+    assert(#entries > 0, reason or "fluid buffer unavailable")
     return entries
   end)
 end
