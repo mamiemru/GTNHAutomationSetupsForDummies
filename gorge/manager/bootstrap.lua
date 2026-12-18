@@ -33,5 +33,7 @@ else
   print("[update] offline: " .. tostring(reason))
 end
 
-local ok, failure = pcall(assert(loadfile(program)), mode)
+local runner = assert(loadfile(program))
+local ok, failure
+if mode == nil then ok, failure = pcall(runner) else ok, failure = pcall(runner, mode) end
 if not ok then print("[update] program failed: " .. tostring(failure)) end

@@ -3,6 +3,7 @@ local computer = require("computer")
 local event = require("event")
 local cfg = assert(loadfile("./config.lua"))()
 local mode = ...
+print("[manager] starting (mode=" .. tostring(mode) .. ")")
 assert(mode == nil or mode == "--check", "Usage: lua main.lua [--check]")
 
 local function key(kind, name, damage)
