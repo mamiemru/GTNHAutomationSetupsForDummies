@@ -22,6 +22,11 @@ Below the Steve factory Inventory cable (Not the redstone emitter) there is an i
 
 <img width="911" height="705" alt="image" src="https://github.com/user-attachments/assets/a9e685f1-1e7c-4077-9761-4872e83a71a5" />
 
+A proposed alternative to the redstone alloy wire si to install a fluid detector cover on the UHV input hatch and Normal Mode with 4k fluid threeshold.
+
+As you can see, there is 2 interfaces kissing, the patterns are on the small one.
+
+<img width="871" height="836" alt="image" src="https://github.com/user-attachments/assets/f4a0ab5c-7d36-4b58-bbf9-31afd3441019" />
 
 ## SFM:
 
