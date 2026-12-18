@@ -1,30 +1,32 @@
 -- QGP feeder: capture Green -> clear clues -> seven exact doses -> wait.
 package.path = "./?.lua;" .. package.path
-local component, event = require("component"), require("event")
+local component, computer, event = require("component"), require("computer"), require("event")
 local filesystem, cfg = require("filesystem"), require("config")
 local args = {...}
 local materialsOnly = args[1] == "--materials"
 local checkOnly = args[1] == "--check" or materialsOnly
 if args[1] and not checkOnly then print("Usage: lua main.lua [--check|--materials]"); return end
 local STOP = {}
+local TIMEOUT = {}
 local controlsEnabled = false
 
 local function interrupted(err)
   return err == STOP or (type(err) == "string" and err:find("interrupted", 1, true))
 end
 
-local function wait()
-  local name, _, _, code = event.pull(cfg.retrySeconds, "key_down")
+local function wait(seconds)
+  local name, _, _, code = event.pull(seconds or cfg.retrySeconds, "key_down")
   if name == "key_down" and code == 16 then error(STOP, 0) end
 end
 
-local function retry(label, fn)
+local function retry(label, fn, deadline)
   while true do
+    if deadline and computer.uptime() >= deadline then error(TIMEOUT, 0) end
     local ok, value = pcall(fn)
     if ok and value then return value end
     if not ok and interrupted(value) then error(value, 0) end
     print("[wait] " .. label .. (ok and "" or ": " .. tostring(value)))
-    wait()
+    wait(math.min(cfg.retrySeconds, deadline and math.max(0, deadline - computer.uptime()) or cfg.retrySeconds))
   end
 end
 
@@ -68,12 +70,64 @@ local function transfer(fn, count)
     if interrupted(moved) then error(moved, 0) end
     hold("unknown transfer result: " .. tostring(moved))
   end
+  if type(moved) == "boolean" and type(reason) == "number" then moved, reason = reason, nil end
+  if moved == nil or moved == false then
+    if type(reason) == "string" then
+      print("[wait] transfer: " .. reason)
+      return 0
+    end
+    hold("unknown transfer result")
+  end
+  if type(moved) ~= "number" then hold("unknown transfer result") end
   if moved == nil and type(reason) == "string" then
     print("[wait] transfer: " .. reason)
     return 0
   end
   if not integer(moved, 0, count) then hold("invalid transfer count") end
   return moved
+end
+
+local stateFile = cfg.pendingFile or "qgp.state"
+local stateDirectory = stateFile:match("^(.*)/[^/]+$")
+if stateDirectory and not filesystem.exists(stateDirectory) then stateFile = "qgp.state" end
+local function saveState(state)
+  local temporary = stateFile .. ".tmp"
+  local file = assert(io.open(temporary, "w"), "cannot write " .. stateFile)
+  file:write("stage=" .. state.stage .. "\n")
+  file:write("index=" .. tostring(state.index or 1) .. "\n")
+  for i, d in ipairs(state.doses) do
+    file:write(string.format("dose%d=%s|%s|%s|%s|%s|%s|%s\n", i, d.kind, d.name,
+      tostring(d.damage or ""), tostring(d.amount), d.plasma, tostring(d.dose), tostring(d.remaining or d.dose)))
+  end
+  file:close()
+  local source = assert(io.open(temporary, "r")); local data = source:read("*a"); source:close()
+  local target = assert(io.open(stateFile, "w")); target:write(data); target:close()
+  filesystem.remove(temporary)
+end
+
+local function loadState()
+  local file = io.open(stateFile, "r"); if not file then return nil end
+  local values = {}; for line in file:lines() do
+    local key, value = line:match("^([%w%d]+)=(.*)$"); if key then values[key] = value end
+  end; file:close()
+  if values.stage ~= "clear" and values.stage ~= "deliver" then return nil end
+  local state = {stage = values.stage, index = tonumber(values.index) or 1, doses = {}}
+  for i = 1, 7 do
+    local kind, name, damage, amount, plasma, dose, remaining = (values["dose" .. i] or ""):match("([^|]+)|([^|]+)|([^|]*)|([^|]+)|([^|]+)|([^|]+)|([^|]+)")
+    if not kind or not tonumber(amount) or not tonumber(dose) or not tonumber(remaining) then return nil end
+    state.doses[i] = {kind=kind, name=name, damage=damage ~= "" and tonumber(damage), amount=tonumber(amount), plasma=plasma, dose=tonumber(dose), remaining=tonumber(remaining)}
+  end
+  return state
+end
+
+local function stage(name, fn)
+  local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
+  print("[step] " .. name)
+  local ok, result = pcall(fn, deadline)
+  if ok then return result end
+  if result == TIMEOUT then print("[timeout] " .. name .. "; state preserved")
+  elseif interrupted(result) then error(result, 0)
+  else print("[failed] " .. name .. ": " .. tostring(result)) end
 end
 
 local function dustPlasma(item)
@@ -127,11 +181,11 @@ local function items()
   end)
 end
 
-local function fluidConfig(interface, name)
+local function fluidConfig(interface, name, deadline)
   retry("configure fluid interface", function()
     if name then return interface.setFluidInterfaceConfiguration(1, {name = name, amount = 1, size = 1}) end
     return interface.setFluidInterfaceConfiguration(1)
-  end)
+  end, deadline)
 end
 
 local function release()
@@ -195,13 +249,13 @@ local function remainingClue(d)
   return false
 end
 
-local function clearClue(d)
+local function clearClue(d, deadline)
   local remaining = d.amount
   if d.kind == "item" then
     retry("select dust clue", function()
       return green.setInterfaceConfiguration(1, {name = d.name, damage = d.damage, size = d.amount})
-    end)
-  else fluidConfig(green, d.name) end
+    end, deadline)
+    else fluidConfig(green, d.name, deadline) end
   retry("clear " .. d.name, function()
     local buffered = false
     if d.kind == "item" then
@@ -232,18 +286,18 @@ local function clearClue(d)
       end
     end
     return remaining == 0 and not buffered and not remainingClue(d)
-  end)
+  end, deadline)
   if d.kind == "item" then
-    retry("release dust filter", function() return green.setInterfaceConfiguration(1) end)
-  else fluidConfig(green) end
+    retry("release dust filter", function() return green.setInterfaceConfiguration(1) end, deadline)
+    else fluidConfig(green, nil, deadline) end
 end
 
-local function dose(d)
-  retry("return Purple leftovers", function() return emptyBuffer(output, cfg.purpleSide) end)
-  fluidConfig(purple, d.plasma)
-  local remaining = d.dose
+local function dose(d, deadline)
+  retry("return Purple leftovers", function() return emptyBuffer(output, cfg.purpleSide) end, deadline)
+  fluidConfig(purple, d.plasma, deadline)
+  local remaining = d.remaining or d.dose
   while remaining > 0 do
-    local source = tanks(output, cfg.purpleSide)[1]
+    local source = retry("read Purple output", function() return tanks(output, cfg.purpleSide)[1] end, deadline)
     if source.amount > 0 and source.name == d.plasma then
       local count = math.min(remaining, source.amount, 16000)
       -- A thrown transfer may already have moved fluid. Never replay it blindly.
@@ -253,13 +307,14 @@ local function dose(d)
         return n
       end, count)
       remaining = remaining - moved
+      d.remaining = remaining
       if moved == 0 then print("[wait] Purple stock/crafting or Blue capacity"); wait() end
     else
       print("[wait] " .. d.plasma .. " stock/crafting")
       wait()
     end
   end
-  fluidConfig(purple)
+  retry("clear Purple fluid filter", function() return fluidConfig(purple, nil, deadline) or true end, deadline)
 end
 
 local function run()
@@ -306,7 +361,7 @@ local function run()
     return
   end
   if not valid then hold("missing component methods; run lua main.lua --check") end
-  if filesystem.exists(cfg.pendingFile) then hold("unfinished previous cycle; inspect Green and Blue before removing " .. cfg.pendingFile) end
+  local state = loadState()
   controlsEnabled = true
   release()
   retry("Blue must be empty", emptyBlue)
@@ -314,24 +369,21 @@ local function run()
   print("QGP feeder started; Q to quit. Resource waits have no timeout.")
   while true do
     local previous
-    local doses = retry("seven stable QGP clues (unknown clues are not trashed)", function()
+    local doses = state and state.doses or stage("detect seven stable QGP clues", function(deadline)
+      return retry("seven stable QGP clues (unknown clues are not trashed)", function()
       local found, signature = clues()
       if not found then previous = nil; return nil end
       if signature == previous then return found end
       previous = signature
+      end, deadline)
     end)
-    retry("save pending-cycle marker", function()
-      local file = assert(io.open(cfg.pendingFile, "w"))
-      local saved, why = pcall(function()
-        assert(file:write("Unfinished QGP cycle. Reconcile Green and Blue before restarting.\n"))
-        assert(file:flush())
-      end)
-      local closed, closeReason = pcall(file.close, file) -- OpenOS close returns no value.
-      assert(saved, why)
-      assert(closed, closeReason)
-      return filesystem.exists(cfg.pendingFile)
-    end)
-    for _, d in ipairs(doses) do clearClue(d) end
+    if not doses then wait(cfg.retrySeconds) goto continue end
+    state = state or {stage = "clear", index = 1, doses = doses}
+    saveState(state)
+    if state.stage == "clear" and not stage("clear clues", function(deadline)
+      for i = state.index, 7 do clearClue(state.doses[i], deadline); state.index = i + 1; saveState(state) end
+      return true
+    end) then goto continue end
     release()
     retry("Green buffers must be empty", function()
       for _, item in ipairs(items()) do if item then return false end end
@@ -342,10 +394,15 @@ local function run()
       return true
     end)
     retry("Blue must still be empty", emptyBlue)
-    for _, d in ipairs(doses) do dose(d) end
+    state.stage = "deliver"; state.index = 1; saveState(state)
+    if not stage("deliver doses", function(deadline)
+      for i = state.index, 7 do dose(state.doses[i], deadline); state.index = i + 1; saveState(state) end
+      return true
+    end) then goto continue end
     retry("stocking hatch to consume all seven doses", emptyBlue)
-    retry("clear pending-cycle marker", function() return filesystem.remove(cfg.pendingFile) end)
+    filesystem.remove(cfg.pendingFile); state = nil
     print("[done] doses consumed; waiting for the next puzzle")
+    ::continue::
   end
 end
 
