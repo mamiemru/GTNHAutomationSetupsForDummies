@@ -9,6 +9,11 @@ if args[1] and not checkOnly then print("Usage: lua main.lua [--check|--material
 local STOP = {}
 local TIMEOUT = {}
 local controlsEnabled = false
+local DEBUG = cfg.debug ~= false
+
+local function debug(message)
+  if DEBUG then print("[debug] " .. message) end
+end
 
 local function interrupted(err)
   return err == STOP or (type(err) == "string" and err:find("interrupted", 1, true))
@@ -65,6 +70,7 @@ local function integer(n, low, high)
 end
 
 local function transfer(fn, count)
+  debug("transfer requested=" .. tostring(count))
   local ok, moved, reason = pcall(fn)
   if not ok then
     if interrupted(moved) then error(moved, 0) end
@@ -78,6 +84,7 @@ local function transfer(fn, count)
     end
     hold("unknown transfer result")
   end
+  debug("transfer returned moved=" .. tostring(moved) .. " reason=" .. tostring(reason))
   if type(moved) ~= "number" then hold("unknown transfer result") end
   if moved == nil and type(reason) == "string" then
     print("[wait] transfer: " .. reason)
@@ -91,6 +98,7 @@ local stateFile = cfg.pendingFile or "qgp.state"
 local stateDirectory = stateFile:match("^(.*)/[^/]+$")
 if stateDirectory and not filesystem.exists(stateDirectory) then stateFile = "qgp.state" end
 local function saveState(state)
+  debug("save state stage=" .. state.stage .. " index=" .. tostring(state.index))
   local temporary = stateFile .. ".tmp"
   local file = assert(io.open(temporary, "w"), "cannot write " .. stateFile)
   file:write("stage=" .. state.stage .. "\n")
@@ -117,6 +125,7 @@ local function loadState()
     if not kind or not tonumber(amount) or not tonumber(dose) or not tonumber(remaining) then return nil end
     state.doses[i] = {kind=kind, name=name, damage=damage ~= "" and tonumber(damage), amount=tonumber(amount), plasma=plasma, dose=tonumber(dose), remaining=tonumber(remaining)}
   end
+  debug("loaded state stage=" .. state.stage .. " index=" .. tostring(state.index))
   return state
 end
 
@@ -124,7 +133,7 @@ local function stage(name, fn)
   local deadline = computer.uptime() + (cfg.stageTimeoutSeconds or 120)
   print("[step] " .. name)
   local ok, result = pcall(fn, deadline)
-  if ok then return result end
+  if ok then debug("step completed: " .. name); return result end
   if result == TIMEOUT then print("[timeout] " .. name .. "; state preserved")
   elseif interrupted(result) then error(result, 0)
   else print("[failed] " .. name .. ": " .. tostring(result)) end
@@ -147,6 +156,8 @@ local function dustPlasma(item)
     if plasma and plasma ~= label then return nil end
     plasma = label
   end
+  debug("dust mapping " .. tostring(item.name) .. "@" .. tostring(item.damage)
+    .. " label=" .. tostring(item.label) .. " -> " .. tostring(plasma))
   return plasma
 end
 
@@ -155,6 +166,12 @@ local function network(interface, method)
   return retry(method, function()
     local entries, reason = interface[method]()
     assert(type(entries) == "table", reason or "network read unavailable")
+    debug(method .. " returned " .. tostring(#entries) .. " entries")
+    for index, entry in ipairs(entries) do
+      debug(method .. "[" .. index .. "] name=" .. tostring(entry.name)
+        .. " damage=" .. tostring(entry.damage) .. " size=" .. tostring(entry.size)
+        .. " amount=" .. tostring(entry.amount) .. " label=" .. tostring(entry.label))
+    end
     return entries
   end)
 end
@@ -164,8 +181,13 @@ local function tanks(tp, side)
     local entries, reason = tp.getFluidInTank(side)
     assert(type(entries) == "table", reason or "fluid buffer unavailable")
     -- OC builds differ: some return one tank table, others return an array of tanks.
-    if entries.name ~= nil or entries.amount ~= nil then return {entries} end
+    if entries.name ~= nil or entries.amount ~= nil then
+      debug("tank side=" .. tostring(side) .. " name=" .. tostring(entries.name)
+        .. " amount=" .. tostring(entries.amount))
+      return {entries}
+    end
     assert(#entries > 0, reason or "fluid buffer unavailable")
+    debug("tank side=" .. tostring(side) .. " count=" .. tostring(#entries))
     return entries
   end)
 end
@@ -215,6 +237,9 @@ local function clues()
     seen[plasma] = true
     doses[#doses + 1] = {kind = kind, name = sample.name, damage = sample.damage,
       amount = amount, plasma = plasma, dose = amount * (kind == "item" and 1296 or 1000)}
+    debug("clue kind=" .. kind .. " name=" .. tostring(sample.name)
+      .. " damage=" .. tostring(sample.damage) .. " amount=" .. tostring(amount)
+      .. " plasma=" .. plasma .. " dose=" .. tostring(doses[#doses].dose))
     return true
   end
   for _, item in ipairs(network(green, "getItemsInNetwork")) do
@@ -246,6 +271,8 @@ local function remainingClue(d)
 end
 
 local function clearGreen(deadline)
+  debug("pulse clear redstone side=" .. tostring(cfg.clearRedstoneSide)
+    .. " strength=15 duration=" .. tostring(cfg.clearPulseSeconds or 1))
   retry("pulse Ender IO clear", function()
     local ok, reason = pcall(redstone.setOutput, cfg.clearRedstoneSide, 15)
     if not ok then return nil, reason end
@@ -273,6 +300,8 @@ local function dose(d, deadline)
     local source = retry("read Purple output", function() return tanks(output, cfg.purpleSide)[1] end, deadline)
     if source.amount > 0 and source.name == d.plasma then
       local count = math.min(remaining, source.amount, 16000)
+      debug("dose plasma=" .. d.plasma .. " remaining=" .. remaining
+        .. " source=" .. source.amount .. " sending=" .. count)
       -- A thrown transfer may already have moved fluid. Never replay it blindly.
       local moved = transfer(function()
         local result, n = output.transferFluid(cfg.purpleSide, cfg.outputSide, count, 0)
@@ -283,7 +312,8 @@ local function dose(d, deadline)
       d.remaining = remaining
       if moved == 0 then print("[wait] Purple stock/crafting or Blue capacity"); wait() end
     else
-      print("[wait] " .. d.plasma .. " stock/crafting")
+      print("[wait] " .. d.plasma .. " stock/crafting; seen=" .. tostring(source.name)
+        .. " amount=" .. tostring(source.amount))
       wait()
     end
   end
@@ -323,6 +353,7 @@ local function run()
   }
   local resolved, valid = {}, true
   for index, device in ipairs(devices) do
+    debug("binding " .. device[1] .. " address=" .. tostring(device[2]))
     local value, supported = proxy(device[2], device[1], device[3])
     resolved[index], valid = value, supported and valid
   end
@@ -350,6 +381,7 @@ local function run()
     end)
     if not doses then wait(cfg.retrySeconds) goto continue end
     state = state or {stage = "clear", index = 1, doses = doses}
+    debug("cycle has " .. tostring(#state.doses) .. " doses")
     saveState(state)
     if state.stage == "clear" and not stage("clear clues", function(deadline)
       clearGreen(deadline); state.index = 8; saveState(state)
