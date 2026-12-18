@@ -202,13 +202,16 @@ local function findCraft(main, entry)
         if type(recipe) == "table" or type(recipe) == "userdata" then
           local ok, stack = pcall(recipe.getStack)
           if ok and type(stack) == "table" then
+            local stackName, embeddedDamage = tostring(stack.name):match("^(.*)@(%d+)$")
+            stackName = stackName or stack.name
+            local stackDamage = stack.damage or (embeddedDamage and tonumber(embeddedDamage))
             -- Pattern outputs can expose a harmless NBT marker through OC.
             -- Registry name + numeric metadata remain the authoritative identity.
-            local exact = stack.name == entry.name
+            local exact = stackName == entry.name
               and (entry.kind == "item"
-                and tonumber(stack.damage) == entry.damage
+                and tonumber(stackDamage) == entry.damage
                 or entry.kind == "fluid" and type(stack.amount) == "number"
-                  and (stack.damage == nil or tonumber(stack.damage) == 0))
+                  and (stackDamage == nil or tonumber(stackDamage) == 0))
             local labelled = entry.label and stack.label == entry.label
             if exact or labelled then return recipe, stack end
           end
