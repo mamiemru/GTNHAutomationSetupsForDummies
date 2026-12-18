@@ -21,22 +21,22 @@ Connect Green, Purple, the output transposer and Redstone I/O to OC through adap
 Use full-block interfaces, OC **1.13.3-GTNH**, AE2-NH **1.0.21**, and GT5 **5.09.55.57**. Enable stack inspection for transposer reads. No database or Computronics controller is needed.
 Dust mapping includes 70 fixed `name@damage` identities: 60 GT dusts, six BartWorks dusts and four GT++ dusts. These do not depend on the display language or `oreNames`. It cross-checks any recognized ore names and exact English labels, including `Raw Silicon Dust` and isotope names. Pack unification can select a different item: inspect `--materials` and add a verified `dustItems` override or an exact localized `dustLabels` entry. Unknown or conflicting mappings never reach cleanup.
 
-Copy the files to any directory. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
+Copy `start.lua`, `bootstrap.lua`, `main.lua` and `config.lua` to any directory. `start.lua` follows the active QGP branch until the PR is merged. First check the actual methods exposed by your configured UUIDs; `--check` does not change filters or transfer anything. Ordinary item interfaces and multipart interfaces are not substitutes for the full-block fluid/dual interface.
 Start with clean interface buffers, a working Ender IO clear/output route, sufficient power and loaded chunks, then run:
 ```sh
 cd /home/qgp
-lua main.lua --check
-lua main.lua
+lua start.lua --check
+lua start.lua
 ```
 
 Only start feeding if every component reports `OK`. A `MISSING` line lists the exact callbacks absent from that address. The ME callbacks and Crafting Card support were checked against the installed OC 1.13.3-GTNH and merged Applied-Energistics-2-NH 1.0.21 binaries, not the old standalone AE2FC 1.0.21 addon.
 To inspect the actual Green descriptors and mappings without changing filters or trashing anything, run `lua main.lua --materials`. This needs only Green's two network-read callbacks.
 
 It records seven stable clues, trashes those exact clues, delivers the seven doses, then waits for the stocking hatch to consume them. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.**
-Missing stock, crafting, lag, blocked trash or full Blue storage: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
+Missing stock, crafting, lag, blocked Ender IO output or a busy clear route: wait and retry every 5 seconds, indefinitely. Q stops the program. Unknown clues are left alone.
 A lost transfer result pauses instead of guessing. If `qgp.pending` exists after a stop/crash, inspect the machine, clear/reconcile Green and Blue and the interface buffers before removing it and restarting. This is not a crash-atomic delivery guarantee.
 
-One isolated Green/Blue pair per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
+One isolated Green/Ender IO route per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
 Tested in simulation, **not yet validated in-game**.
 
 Mapping references: the [Huiji QGP guide](https://gtnh.huijiwiki.com/wiki/%E6%8C%87%E5%8D%97:%E7%AE%80%E5%B9%B6%E5%A4%B8%E5%85%8B%E8%83%B6%E5%AD%90%E7%AD%89%E7%A6%BB%E5%AD%90%E4%BD%93%E8%87%AA%E5%8A%A8%E5%8C%96) for registry/metadata mapping, checked against [GT5 material IDs](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.57/src/main/java/gregtech/api/enums/MaterialsIDMap.java); [God Forge Control](https://github.com/Navatusein/GTNH-OC-God-Forge-Control/blob/d762a0393cfb91e2bd4bfb0a89009017fbc3c424/src/heliofusion-exoticizer-controller.lua) and [CatForge QGP](https://github.com/sylvie-cat/GTNH-OC-CatForge/blob/8442a9eda4b7c1ac965adf68dc0ba6e3d85f54c0/qgp/qgp_trans.lua) for label-based identification.
