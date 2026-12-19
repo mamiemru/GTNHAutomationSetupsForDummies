@@ -154,7 +154,7 @@ local function recoverTransfer(state)
   file:close()
   local plasma, index, before, attempted = (data or ""):match("^(%S+) dose=(%d+) remaining=(%d+) attempted=(%d+)\n$")
   index, before, attempted = tonumber(index), tonumber(before), tonumber(attempted)
-  local dose = state and state.stage == "deliver" and state.index == index and state.doses[index]
+  local dose = state and state.stage == "deliver" and index and state.doses[index]
   assert(dose and dose.plasma == plasma and integer(before, 1, dose.dose)
     and integer(attempted, 1, before) and dose.remaining == before - attempted,
     "uncertain transfer: inspect " .. transferFile .. " and reconcile destination before restarting")
@@ -209,18 +209,19 @@ local function network(interface, method, deadline)
   end, deadline)
 end
 
-local function readPurple()
-  local tank, reason = output.getFluidInTank(cfg.purpleSide, 1)
+local PURPLE_SLOTS = 6
+local function readPurple(slot)
+  local tank, reason = output.getFluidInTank(cfg.purpleSide, slot)
   assert(type(tank) == "table" and integer(tank.amount, 0, 2147483647), reason or "invalid tank response")
-  debug("Purple side=" .. cfg.purpleSide .. " tank=1 fluid=" .. tostring(tank.name)
+  debug("Purple side=" .. cfg.purpleSide .. " tank=" .. slot .. " fluid=" .. tostring(tank.name)
     .. " amount=" .. tank.amount .. " capacity=" .. tostring(tank.capacity))
   return tank
 end
 
-local function fluidConfig(interface, name, deadline)
-  retry("configure fluid interface", function()
-    if name then return interface.setFluidInterfaceConfiguration(1, {name = name, amount = 1, size = 1}) end
-    return interface.setFluidInterfaceConfiguration(1)
+local function fluidConfig(slot, name, deadline)
+  retry("configure Purple slot " .. slot .. ": " .. (name or "clear"), function()
+    if name then return purple.setFluidInterfaceConfiguration(slot, {name = name, amount = 1, size = 1}) end
+    return purple.setFluidInterfaceConfiguration(slot)
   end, deadline)
 end
 
@@ -230,8 +231,9 @@ local function clues(deadline)
     if not plasma or seen[plasma] or not integer(amount, 1, kind == "item" and 6 or 63) then return false end
     if sample.hasTag or (kind == "item" and (type(sample.name) ~= "string" or not integer(sample.damage, 0, 2147483647))) then return false end
     seen[plasma] = true
+    local volume = amount * (kind == "item" and 1296 or 1000)
     doses[#doses + 1] = {kind = kind, name = sample.name, damage = sample.damage,
-      amount = amount, plasma = plasma, dose = amount * (kind == "item" and 1296 or 1000)}
+      amount = amount, plasma = plasma, dose = volume, remaining = volume}
     debug("clue kind=" .. kind .. " name=" .. tostring(sample.name)
       .. " damage=" .. tostring(sample.damage) .. " amount=" .. tostring(amount)
       .. " plasma=" .. plasma .. " dose=" .. tostring(doses[#doses].dose))
@@ -318,36 +320,69 @@ local function clearStage(state, deadline)
   if not ok then error(err, 0) end
 end
 
-local function dose(state, d, deadline)
-  local remaining = d.remaining or d.dose
-  if remaining > 0 then
-    fluidConfig(purple, d.plasma, deadline)
-  end
-  while remaining > 0 do
-    local source = retry("read Purple output", readPurple, deadline)
-    if source.amount > 0 and source.name == d.plasma and not source.hasTag then
-      local count = math.min(remaining, source.amount, 16000)
-      debug("dose plasma=" .. d.plasma .. " remaining=" .. remaining
-        .. " source=" .. source.amount .. " sending=" .. count)
-      -- Keep the marker until the new remaining quantity is verified on disk.
-      writeChecked(transferFile, string.format("%s dose=%d remaining=%d attempted=%d\n",
-        d.plasma, state.index, remaining, count))
-      local moved = transfer(function()
-        return output.transferFluid(cfg.purpleSide, cfg.outputSide, count, 0)
-      end, count)
-      remaining = remaining - moved
-      d.remaining = remaining
-      if moved > 0 then saveState(state) end
-      removeChecked(transferFile)
-      if moved == 0 then print("[wait] destination accepted 0 mB; check outputSide and capacity"); wait() end
-    else
-      print("[wait] " .. d.plasma .. " stock/crafting; seen=" .. tostring(source.name)
-        .. " amount=" .. tostring(source.amount))
-      wait()
+local function deliver(state, slots, deadline)
+  while computer.uptime() < deadline do
+    local tanks, assigned, progress = {}, {}, false
+    for slot = 1, PURPLE_SLOTS do
+      tanks[slot] = retry("read Purple tank " .. slot, function() return readPurple(slot) end, deadline)
+      local index = slots[slot]
+      if index and state.doses[index].remaining == 0 then
+        fluidConfig(slot, nil, deadline)
+        slots[slot] = nil
+      elseif index then
+        assigned[index] = true
+      end
+    end
+
+    -- Configure every free tank before attempting any transfer.
+    local pending = {}
+    for index, d in ipairs(state.doses) do
+      if d.remaining > 0 and not assigned[index] then pending[#pending + 1] = index end
+    end
+    for slot = 1, PURPLE_SLOTS do
+      if not slots[slot] and tanks[slot].amount == 0 and #pending > 0 then
+        local index = table.remove(pending, 1)
+        fluidConfig(slot, state.doses[index].plasma, deadline)
+        slots[slot] = index
+        progress = true
+      end
+    end
+
+    local waiting = #pending > 0
+    for slot = 1, PURPLE_SLOTS do
+      local index = slots[slot]
+      if index then
+        waiting = true
+        local d = state.doses[index]
+        local source = retry("read Purple tank " .. slot, function() return readPurple(slot) end, deadline)
+        if source.amount > 0 and source.name == d.plasma and not source.hasTag then
+          local count = math.min(d.remaining, source.amount, 16000)
+          writeChecked(transferFile, string.format("%s dose=%d remaining=%d attempted=%d\n",
+            d.plasma, index, d.remaining, count))
+          local moved = transfer(function()
+            local current = readPurple(slot)
+            if current.name ~= d.plasma or current.hasTag or current.amount < count then return false, 0 end
+            return output.transferFluid(cfg.purpleSide, cfg.outputSide, count, slot - 1)
+          end, count)
+          if moved > 0 then
+            d.remaining = d.remaining - moved
+            saveState(state)
+            progress = true
+            print(string.format("[dose] Purple slot %d %s: %d mB sent, %d mB remaining", slot, d.plasma, moved, d.remaining))
+          end
+          removeChecked(transferFile)
+        end
+      elseif tanks[slot].amount > 0 then
+        waiting = true -- Leftovers must return to Purple before the slot is reused.
+      end
+    end
+    if not waiting then return true end
+    if not progress then
+      print("[wait] Purple stock, returning leftovers, or destination capacity")
+      wait(math.min(cfg.retrySeconds, math.max(0, deadline - computer.uptime())))
     end
   end
-  fluidConfig(purple, nil, deadline)
-  retry("return Purple leftovers", function() return readPurple().amount == 0 end, deadline)
+  error(TIMEOUT, 0)
 end
 
 local function run()
@@ -392,16 +427,18 @@ local function run()
     assert(integer(cfg.purpleSide, 0, 5) and integer(cfg.outputSide, 0, 5)
       and cfg.purpleSide ~= cfg.outputSide and integer(cfg.clearRedstoneSide, 0, 5), "check configured sides")
     local sideNames = {[0] = "down", "up", "north", "south", "west", "east"}
-    local sourceCount
+    local sourceCount, destinationCount
     for side = 0, 5 do
       local ok, count, reason = pcall(output.getTankCount, side)
       print(string.format("[tank] %s (%d)%s: %s%s", sideNames[side], side,
         side == cfg.purpleSide and " Purple" or side == cfg.outputSide and " destination" or "",
         tostring(count), reason and (" / " .. tostring(reason)) or ""))
       if ok and side == cfg.purpleSide then sourceCount = count end
+      if ok and side == cfg.outputSide then destinationCount = count end
     end
-    assert(integer(sourceCount, 1, 2147483647), "Purple tank not visible on configured side; check the [tank] lines and OC inspection settings")
-    readPurple()
+    assert(sourceCount == PURPLE_SLOTS, "Purple must expose six tanks on purpleSide; check the [tank] lines")
+    assert(integer(destinationCount, 1, 2147483647), "no fluid destination on outputSide; check the [tank] lines")
+    for slot = 1, PURPLE_SLOTS do readPurple(slot) end
   end
   if checkOnly then
     print(valid and "API check passed; no filters or transfers changed."
@@ -413,7 +450,9 @@ local function run()
   signal(0)
   local state = loadState()
   recoverTransfer(state)
-  if not state then fluidConfig(purple) end
+  -- Rebuild slot assignments from saved quantities, never from old filters.
+  for slot = 1, PURPLE_SLOTS do fluidConfig(slot) end
+  local slots = {}
   print("QGP feeder started; Q to quit. Timeouts keep the current cycle.")
   while true do
     local previous
@@ -436,13 +475,10 @@ local function run()
       end) then goto continue end
       state.stage = "deliver"; state.index = 1; saveState(state)
     end
-    if not stage("deliver doses", function(deadline)
-      for i = state.index, 7 do dose(state, state.doses[i], deadline); state.index = i + 1; saveState(state) end
-      return true
-    end) then goto continue end
+    if not stage("deliver doses", function(deadline) return deliver(state, slots, deadline) end) then goto continue end
     removeChecked(stateFile)
     state = nil
-    print("[done] seven doses accepted by destination; consumption is not observable without Blue")
+    print("[done] seven doses accepted by destination; hatch consumption is not checked")
     ::continue::
   end
 end
@@ -451,7 +487,7 @@ local ok, err = pcall(run)
 if controlsEnabled then
   local off, why = pcall(signal, 0)
   if not off then print("[alarm] turn off clear redstone manually: " .. tostring(why)) end
-  pcall(purple.setFluidInterfaceConfiguration, 1)
+  for slot = 1, PURPLE_SLOTS do pcall(purple.setFluidInterfaceConfiguration, slot) end
 end
 if not ok and checkOnly then
   print("[api] check failed: " .. tostring(err))
