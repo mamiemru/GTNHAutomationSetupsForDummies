@@ -9,6 +9,9 @@ local config = {
   clearRedstoneSide = sides.east,
   clearPulseSeconds = 1,
   purpleSide = sides.west,
+  -- Optional: second full-block Purple interface on a free face of the same transposer.
+  -- purpleExtraInterface = "REPLACE-SECOND-PURPLE-INTERFACE-UUID",
+  -- purpleExtraSide = sides.north,
   outputSide = sides.east,
   greenSide = sides.west,
   retrySeconds = 5,

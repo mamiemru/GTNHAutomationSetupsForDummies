@@ -11,6 +11,8 @@ Purple stores/crafts the plasmas. Put a **Crafting Card** in its full-block ME F
 Place a passive full-block ME Dual Interface on `outputSide`, on the dedicated Blue subnet with fluid storage and the stocking hatch. Leave its filters empty. The interface inserts into Blue's ME storage, not its local tanks; it needs power, a channel and available fluid storage, but no OC adapter. An existing fluid tank can still be used instead.
 The feeder prepares up to six different plasmas at once in Purple, with 16,000 mB per slot. Transfers are serial and journaled by dose, so a ready slot can deliver without waiting for another plasma. The seventh dose uses the first released slot once its leftovers have returned to Purple. Keep spare Purple storage for those leftovers.
 
+For seven plasmas in parallel, attach a second full-block ME Dual Interface to another face of the **same output transposer** and to the Purple ME network. Connect its adapter to OC, set `purpleExtraInterface` to the new `fluid_interface` UUID and `purpleExtraSide` to that transposer face. Add a Crafting Card if it should request missing plasma through AE. The feeder uses only slot 1 of the second interface, for dose 7. Leave both settings unset to keep the six-slot setup.
+
 ```text
 Exotic ME outputs -> GREEN -> interface -> Ender IO conduit/IO port
 PURPLE + crafting -> interface -> transposer -> BLUE Dual Interface -> ME fluid storage -> stocking hatch
@@ -34,9 +36,11 @@ To inspect the actual Green descriptors and mappings without changing filters or
 
 It records seven stable clues, holds the Green clear signal high while polling the remaining items and fluids, and turns it off before sending doses. It also turns it off on timeout or a controlled stop. Configure the Ender IO extraction to run while the signal is high. The clear route must protect finished QGP independently of the script. Dust count `n` needs `1296n` mB plasma; fluid clue `a` mB needs `1000a` mB plasma. **Do not multiply doses by parallel.** The transposer confirms acceptance by the destination, not consumption by the hatch.
 
-`--check` lists the exposed tank count on all six transposer faces. `purpleSide` must expose six tanks and `outputSide` at least one. An empty tank reports `amount=0`; seeing a tank does not prove that the destination network can accept fluid.
+`--check` lists the exposed tank count on all six transposer faces. `purpleSide` and the optional `purpleExtraSide` must each expose six tanks; `outputSide` must expose at least one. An empty tank reports `amount=0`; seeing a tank does not prove that the destination network can accept fluid.
 
 Missing stock, crafting, lag, a blocked output or a busy clear route are retried without forgetting completed doses. Q stops the program. A leftover `.transfer` marker is cleared automatically only when the matching journal entry already records the full attempted quantity. Otherwise, or if the journal is invalid or unversioned, automatic resumption is blocked. Inspect the module's **Expected Inputs**, the destination and the saved quantities before reconciling those files. Do not remove the marker and blindly restart: a transfer may have partially or fully succeeded.
+
+The saved cycle is limited to 4 KiB and its `.transfer` marker to 256 bytes. Oversized files pause the feeder without changing the saved progress. The journal format is unchanged.
 
 One isolated Green/Ender IO route per module; Purple may be shared, but use a separate export interface/transposer per computer. Do not refresh recipes or switch modes mid-cycle.
 Tested in simulation, **not yet validated in-game**.
