@@ -38,7 +38,8 @@ local function retry(label, fn, deadline)
 end
 
 local function hold(message)
-  while true do print("[paused] " .. message .. "; Q to stop and reconcile."); wait() end
+  print("[paused] " .. message .. "; Q to stop and reconcile.")
+  while true do wait() end
 end
 
 local function proxy(address, role, required)
@@ -479,7 +480,11 @@ local function run()
       if ok and side == cfg.purpleExtraSide then extraCount = count end
     end
     assert(sourceCount == PRIMARY_SLOTS, "Purple must expose six tanks on purpleSide; check the [tank] lines")
-    assert(not purpleExtra or extraCount == PRIMARY_SLOTS, "Purple extra must expose six tanks on purpleExtraSide; check the [tank] lines")
+    if purpleExtra then
+      assert(integer(extraCount, 1, 2147483647), string.format(
+        "Purple extra: %s (%d) exposes %s tanks; need at least one; check the [tank] lines",
+        sideNames[cfg.purpleExtraSide], cfg.purpleExtraSide, tostring(extraCount)))
+    end
     assert(integer(destinationCount, 1, 2147483647), "no fluid destination on outputSide; check the [tank] lines")
     for slot = 1, PURPLE_SLOTS do readPurple(slot) end
   end

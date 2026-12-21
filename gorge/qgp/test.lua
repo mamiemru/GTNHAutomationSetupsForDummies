@@ -122,8 +122,9 @@ cfg.purpleExtraInterface, cfg.purpleExtraSide = "extra", 2
 messages = {}
 local priorWrites = writes
 run("--check")
-assert(logged("Purple extra must expose six tanks") and writes == priorWrites)
-extraTankCount = 6
+assert(logged("Purple extra: north (2) exposes 0 tanks; need at least one") and writes == priorWrites)
+messages = {}
+extraTankCount = 1
 run("--check")
 assert(logged("API check passed") and writes == priorWrites)
 delayFirst, blockPrimary, sent = false, true, {}
